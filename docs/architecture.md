@@ -80,8 +80,13 @@ groups/{g}/history/{id}            (ajout seul) coll, targetId,
 ### Inscription
 - Création de groupe (en ligne) en **deux lots** : (1) group + device créateur + member + pin ; (2) invite (limite d'appels `get` des règles).
 - Rejoindre : get `invites/{code}` → créer `devices/{uid}` (memberId null) → choisir un membre → si `pins/{m}` absent : créer pin + rattacher dans un lot ; sinon saisir le code et rattacher avec pinHash → vider `pinHash`.
+- `pins/{m}` absent ou non : `getDocFromServer(pins/{m})` réussit si le code n'existe pas, est refusé s'il existe (§3).
+- « Je ne suis pas dans la liste » : un seul lot membre + historique + pin + rattachement, puis vidage du `pinHash`.
+- Index personnel : `users/{uid}.groups` (`arrayUnion`) écrit dans le lot 1 de la création et dans le lot d'inscription du téléphone.
+- iPhone hors mode installé : la page `#/rejoindre/CODE` n'écrit rien ; elle affiche les instructions d'installation et le code `XXXXX-XXXXX` ; l'accueil n'y propose ni création ni rejoindre.
+- Code : `src/data/inscription.ts` (lots), `src/data/codes.ts` (code d'invitation, empreinte SHA-256), `src/data/write.ts` (document + historique dans le même lot).
 
-## 3. Règles de sécurité Firestore (proposition, à tester à l'émulateur)
+## 3. Règles de sécurité Firestore (testées à l'émulateur : `firestore.rules`, `tests/rules.test.ts`)
 
 ```
 rules_version = '2';
@@ -92,6 +97,7 @@ service cloud.firestore {
     function gPath(g) { return /databases/$(database)/documents/groups/$(g); }
     function devPath(g) { return /databases/$(database)/documents/groups/$(g)/devices/$(request.auth.uid); }
     function sub(g, coll, id) { return /databases/$(database)/documents/groups/$(g)/$(coll)/$(id); }
+    function invPath(code) { return /databases/$(database)/documents/invites/$(code); }
 
     function isMember(g) {
       return signedIn() && exists(devPath(g)) && get(devPath(g)).data.revoked == false;
@@ -117,6 +123,7 @@ service cloud.firestore {
           && request.resource.data.deleted is bool;
     }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function validCode(code) { return code is string && code.matches('^[2-9A-HJ-NP-Z]{10}$'); }
 
     function validMember() {
       let d = request.resource.data;
@@ -140,7 +147,8 @@ service cloud.firestore {
     match /invites/{code} {
       allow get: if signedIn();
       allow list: if false;
-      allow create: if code.size() >= 10
+      allow create: if validCode(code)
+                    && request.resource.data.groupId is string
                     && organizerAfter(request.resource.data.groupId)
                     && request.resource.data.active == true;
       allow update: if isOrganizer(resource.data.groupId) && changed().hasOnly(['active']);
@@ -153,6 +161,9 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.status == 'ouvert'
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 60
+        && validCode(request.resource.data.inviteCode)
         && request.resource.data.organizers is list
         && request.resource.data.organizers.size() == 1
         && getAfter(devPath(g)).data.memberId == request.resource.data.organizers[0]
@@ -173,12 +184,18 @@ service cloud.firestore {
         allow read: if signedIn() && (request.auth.uid == uid || isOrganizer(g));
 
         allow create: if signedIn() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(
+               ['inviteCode', 'memberId', 'pinHash', 'revoked', 'createdAt', 'lastSeenAt'])
           && request.resource.data.revoked == false
           && (
+            // Rejoindre : code d'invitation valide et actif pour ce groupe.
             ( request.resource.data.memberId == null
-              && get(/databases/$(database)/documents/invites/$(request.resource.data.inviteCode)).data.groupId == g
-              && get(/databases/$(database)/documents/invites/$(request.resource.data.inviteCode)).data.active == true )
+              && request.resource.data.pinHash == null
+              && validCode(request.resource.data.inviteCode)
+              && get(invPath(request.resource.data.inviteCode)).data.groupId == g
+              && get(invPath(request.resource.data.inviteCode)).data.active == true )
             ||
+            // Création du groupe (lot 1) : le créateur s'inscrit dans son propre groupe.
             ( !exists(gPath(g))
               && getAfter(gPath(g)).data.createdByUid == request.auth.uid
               && getAfter(sub(g, 'pins', request.resource.data.memberId)).data.pinHash
@@ -189,8 +206,10 @@ service cloud.firestore {
           ( signedIn() && request.auth.uid == uid && resource.data.revoked == false
             && changed().hasOnly(['memberId', 'pinHash', 'lastSeenAt'])
             && ( request.resource.data.memberId == resource.data.memberId
-                 || ( exists(sub(g, 'members', request.resource.data.memberId))
-                      && get(sub(g, 'members', request.resource.data.memberId)).data.removed == false
+                 // Rattachement : membre existant (ou créé dans le même lot), non retiré,
+                 // et empreinte du code à 4 chiffres identique à celle de pins/{m}.
+                 || ( existsAfter(sub(g, 'members', request.resource.data.memberId))
+                      && getAfter(sub(g, 'members', request.resource.data.memberId)).data.removed == false
                       && getAfter(sub(g, 'pins', request.resource.data.memberId)).data.pinHash
                            == request.resource.data.pinHash ) ) )
           ||
@@ -200,7 +219,10 @@ service cloud.firestore {
       }
 
       match /pins/{m} {
-        allow read: if false;
+        // Le contenu n'est jamais lisible. Seule la lecture d'un code ABSENT réussit :
+        // le téléphone sait ainsi s'il doit créer le code ou le saisir.
+        allow get: if isMember(g) && resource == null;
+        allow list: if false;
         allow create: if memberAfter(g)
           && existsAfter(sub(g, 'members', m))
           && request.resource.data.keys().hasOnly(['pinHash', 'createdAt'])
@@ -263,8 +285,15 @@ service cloud.firestore {
 }
 ```
 
+Corrections apportées à la proposition initiale après les tests (étape 2) :
+- **Rattachement d'un nouveau membre** (« Je ne suis pas dans la liste ») : la règle `devices` update utilisait `exists/get(members/m)`, qui voient l'état AVANT le lot ; le membre créé dans le même lot était donc introuvable et le lot refusé (vérifié à l'émulateur). Remplacé par `existsAfter/getAfter`.
+- **`pins`** : `allow get: if isMember(g) && resource == null` (lecture d'un code ABSENT uniquement). Le contenu (`pinHash`) n'est jamais lisible, mais le téléphone peut savoir s'il doit créer le code (lecture réussie, document absent) ou le saisir (lecture refusée). `list` refusé.
+- **Codes d'invitation** : `validCode()` exige exactement 10 caractères de l'alphabet sans 0/O/1/I (au lieu de `size() >= 10`) ; vérifié aussi pour `groups.inviteCode` et `devices.inviteCode`.
+- **`devices` create** : liste fermée de champs ; en mode « rejoindre », `memberId` et `pinHash` doivent être `null`.
+- **`groups` create** : nom de 1 à 60 caractères.
+
 Remarques :
-- Limite `get/exists` : 10 par requête, 20 par lot (accès répétés au même document comptés une fois). Tester à l'émulateur.
+- Limite `get/exists` : 10 par requête, 20 par lot. Mesuré à l'émulateur : les accès répétés au même document sont comptés une fois, mais **`existsAfter(x)` et `getAfter(x)` comptent séparément** (`organizerAfter` = 3 appels). Un lot de 6 invitations dans 6 groupes passe (18), 7 est refusé (21). Les lots de l'application restent loin de la limite (création, lot 1 : 6 appels distincts selon l'analyse ; un lot de 10 membres + 10 entrées d'historique passe à l'émulateur car il relit toujours les mêmes documents). La création reste en deux lots comme prévu, par prudence.
 - Les règles ne vérifient ni « somme des payeurs = montant » ni l'existence des bénéficiaires : le calcul marque une opération incohérente « à corriger » et l'exclut des soldes.
 - Retirer un membre : l'organisateur passe aussi `revoked: true` sur ses téléphones.
 - Changer le lien : nouvelle invite, ancienne `active: false`, mise à jour de `groups.inviteCode`.

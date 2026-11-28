@@ -1,35 +1,38 @@
 import { useEffect, useState } from 'preact/hooks';
-import { etatConnexion } from '../data/firebase';
+import { etatConnexion, uid } from '../data/firebase';
+import { estStandalone, iphoneNonInstalle, useDocument, useEnLigne } from './outils';
+import { InstructionsIphone } from './Rejoindre';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
-function useEnLigne(): boolean {
-  const [enLigne, setEnLigne] = useState(navigator.onLine);
-  useEffect(() => {
-    const on = () => setEnLigne(true);
-    const off = () => setEnLigne(false);
-    window.addEventListener('online', on);
-    window.addEventListener('offline', off);
-    return () => {
-      window.removeEventListener('online', on);
-      window.removeEventListener('offline', off);
-    };
-  }, []);
-  return enLigne;
-}
-
-export function estStandalone(): boolean {
+function CarteGroupe({ id }: { id: string }) {
+  const { data, refuse } = useDocument<{ name: string }>(`groups/${id}`);
+  if (refuse) return <li class="carte discret">Accès retiré</li>;
   return (
-    window.matchMedia('(display-mode: standalone)').matches ||
-    (navigator as Navigator & { standalone?: boolean }).standalone === true
+    <li>
+      <a class="carte carte-lien" href={`#/groupe/${id}`}>
+        {data?.name ?? '…'}
+      </a>
+    </li>
   );
 }
 
-export function estIphone(): boolean {
-  return /iPhone|iPad|iPod/.test(navigator.userAgent);
+function MesGroupes() {
+  const u = uid.value;
+  const { data } = useDocument<{ groups?: string[] }>(u ? `users/${u}` : null);
+  if (!u || data === undefined) return null;
+  const ids = [...(data?.groups ?? [])].reverse();
+  if (ids.length === 0) return <p class="discret">Aucun groupe pour l’instant.</p>;
+  return (
+    <ul class="liste" aria-label="Mes groupes">
+      {ids.map((id) => (
+        <CarteGroupe key={id} id={id} />
+      ))}
+    </ul>
+  );
 }
 
 export function Accueil() {
@@ -52,38 +55,40 @@ export function Accueil() {
     setInvite(null);
   };
 
+  // iPhone dans Safari : l'app installée a un autre stockage ; on n'inscrit rien ici.
+  if (iphoneNonInstalle()) {
+    return (
+      <main class="page">
+        <h1>Dépenses de groupe</h1>
+        <InstructionsIphone />
+      </main>
+    );
+  }
+
   const connexion = etatConnexion.value;
-  const standalone = estStandalone();
 
   return (
     <main class="page">
-      <h1>Dépenses de groupe</h1>
+      <h1>Mes groupes</h1>
 
-      <ul class="etats" aria-label="État de l’application">
-        <li>
-          <span class={`pastille ${enLigne ? 'ok' : 'warn'}`} aria-hidden="true" />
-          {enLigne ? 'En ligne' : 'Hors ligne'}
-        </li>
-        <li>
-          <span
-            class={`pastille ${connexion === 'connecte' ? 'ok' : connexion === 'echec' ? 'warn' : ''}`}
-            aria-hidden="true"
-          />
-          {connexion === 'connecte' && 'Connecté (anonyme)'}
-          {connexion === 'en-cours' && 'Connexion en cours…'}
-          {connexion === 'echec' && 'Non connecté'}
-        </li>
-      </ul>
+      {!enLigne && <p class="info">Hors ligne</p>}
+      {enLigne && connexion === 'echec' && <p class="info">Connexion au serveur impossible</p>}
 
-      {connexion === 'echec' && <p class="discret">Connexion au serveur impossible</p>}
+      <MesGroupes />
 
-      {!standalone && invite && (
-        <button class="bouton" type="button" onClick={installer}>
+      <div class="actions">
+        <a class="bouton" href="#/nouveau">
+          Créer un groupe
+        </a>
+        <a class="bouton secondaire" href="#/rejoindre">
+          Rejoindre un groupe
+        </a>
+      </div>
+
+      {!estStandalone() && invite && (
+        <button class="bouton secondaire" type="button" onClick={installer}>
           Installer l’application
         </button>
-      )}
-      {!standalone && !invite && estIphone() && (
-        <p class="aide">Dans Safari : Partager → Sur l’écran d’accueil</p>
       )}
 
       <p class="lien-discret">

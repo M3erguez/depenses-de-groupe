@@ -7,3 +7,7 @@ dev-dist
 .env.*
 coverage
 .firebase
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+tests/e2e/captures

@@ -15,8 +15,10 @@ npm run test:coverage  # tests + couverture du moteur de calcul (src/calc)
 npm run build      # build de production dans dist/
 npm run preview    # prévisualiser le build
 npm run icons      # régénérer les icônes PWA (public/)
+npm run test:rules # tests des règles Firestore (émulateur ; Java 21 requis)
+npm run test:e2e   # parcours de bout en bout (émulateurs + Playwright installé à part)
 ```
 
-Avant de lancer l'app avec les données réelles, remplacer les valeurs factices de `src/data/firebase-config.ts` par la configuration du projet Firebase.
+Configuration Firebase : `src/data/firebase-config.ts`. Règles de sécurité : `firestore.rules` (mode d'emploi pour la console : [docs/regles-firebase.md](docs/regles-firebase.md)). `VITE_USE_EMULATORS=1 npm run dev` connecte l'app aux émulateurs locaux (jamais en production).
 
 Déploiement : push sur `main` → GitHub Pages (`.github/workflows/deploy.yml`).

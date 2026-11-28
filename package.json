@@ -10,7 +10,9 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit",
-    "icons": "node scripts/generate-icons.mjs"
+    "icons": "node scripts/generate-icons.mjs",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-depenses-de-groupe \"vitest run --config vitest.rules.config.ts\"",
+    "test:e2e": "firebase emulators:exec --only firestore,auth --project demo-depenses-de-groupe \"node tests/e2e/parcours.mjs\""
   },
   "dependencies": {
     "@preact/signals": "^2.11.4",
@@ -19,10 +21,12 @@
     "wouter-preact": "^3.13.0"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
     "@preact/preset-vite": "^2.10.6",
     "@resvg/resvg-js": "^2.6.2",
     "@vitest/coverage-v8": "^5.1.2",
     "fast-check": "^4.11.0",
+    "firebase-tools": "^15.37.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
     "vite-plugin-pwa": "^2.0.0",

@@ -47,3 +47,33 @@ h1 { font-size: 1.6rem; margin: 0.5rem 0; }
 .demo-table tr.famille td { font-style: italic; }
 .demo-table .montant { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .demo-virements { margin: 0; padding-left: 1.2rem; }
+/* Étape 2 : groupes et accès */
+a.bouton { display: flex; align-items: center; justify-content: center; text-decoration: none; text-align: center; }
+.bouton.secondaire { background: var(--carte); color: var(--accent); border: 1px solid var(--accent); }
+.bouton:disabled { opacity: 0.6; }
+.actions { display: flex; flex-direction: column; gap: 0.75rem; }
+.liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.carte { background: var(--carte); border: 1px solid var(--bord); border-radius: 12px; padding: 0.85rem 1rem; }
+.carte-lien { display: block; width: 100%; text-align: left; color: var(--texte); text-decoration: none; font: inherit; font-weight: 600; min-height: 48px; cursor: pointer; }
+.carte-lien.choisi { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
+.discret-fort { color: var(--discret); font-weight: 500; }
+.membre { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.formulaire { display: flex; flex-direction: column; gap: 1rem; }
+.formulaire label { display: flex; flex-direction: column; gap: 0.35rem; font-weight: 600; }
+.formulaire label .discret { font-weight: 400; }
+input { font: inherit; font-size: 1rem; padding: 0.75rem 0.85rem; border: 1px solid var(--bord); border-radius: 10px; background: var(--carte); color: var(--texte); min-height: 48px; width: 100%; }
+input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.champ-code { letter-spacing: 0.6em; font-size: 1.4rem; max-width: 10rem; text-align: center; }
+.champ-invitation { text-transform: uppercase; letter-spacing: 0.15em; font-size: 1.2rem; }
+.code-invitation { font: 700 1.6rem/1.2 ui-monospace, 'SF Mono', Menlo, monospace; letter-spacing: 0.12em; text-align: center; margin: 0.25rem 0; user-select: all; }
+.lien-invitation { font-size: 0.85rem; color: var(--discret); }
+.inviter, .instructions { display: flex; flex-direction: column; gap: 0.75rem; }
+.instructions ol { margin: 0; padding-left: 1.3rem; display: flex; flex-direction: column; gap: 0.35rem; }
+.instructions p { margin: 0; }
+.erreur { color: #b3261e; background: #fdecea; border-radius: 10px; padding: 0.6rem 0.85rem; margin: 0; font-weight: 600; }
+.info { background: var(--carte); border: 1px solid var(--bord); border-radius: 10px; padding: 0.5rem 0.85rem; margin: 0; }
+.retour { color: var(--accent); text-decoration: none; font-weight: 600; align-self: flex-start; padding: 0.25rem 0; }
+.lien-bouton { background: none; border: 0; color: var(--discret); font: inherit; text-decoration: underline; cursor: pointer; padding: 0.5rem; }
+@media (prefers-color-scheme: dark) {
+  .erreur { color: #ffb4ab; background: #410e0b; }
+}

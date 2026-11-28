@@ -2,7 +2,11 @@ import { Router, Route, Switch } from 'wouter-preact';
 import { useHashLocation } from 'wouter-preact/use-hash-location';
 import { Accueil } from './Accueil';
 import { BandeauMiseAJour } from './BandeauMiseAJour';
+import { ChoisirNom } from './ChoisirNom';
 import { Demo } from './Demo';
+import { Groupe } from './Groupe';
+import { NouveauGroupe } from './NouveauGroupe';
+import { RejoindreLien, SaisirCode } from './Rejoindre';
 
 export function App() {
   return (
@@ -10,6 +14,12 @@ export function App() {
       <BandeauMiseAJour />
       <Switch>
         <Route path="/" component={Accueil} />
+        <Route path="/nouveau" component={NouveauGroupe} />
+        <Route path="/rejoindre" component={SaisirCode} />
+        <Route path="/rejoindre/:code">{(p) => <RejoindreLien key={p.code} params={p as { code: string }} />}</Route>
+        <Route path="/groupe/:g/nom">{(p) => <ChoisirNom key={p.g} params={p as { g: string }} />}</Route>
+        <Route path="/groupe/:g/inviter">{(p) => <Groupe key={p.g} params={p as { g: string }} inviter />}</Route>
+        <Route path="/groupe/:g">{(p) => <Groupe key={p.g} params={p as { g: string }} />}</Route>
         <Route path="/demo" component={Demo} />
         <Route>
           <Accueil />
