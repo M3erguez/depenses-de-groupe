@@ -348,7 +348,7 @@ Soldes :
 - B4. Famille Martin = Alice 1, Bruno 1, Emma 0,5 ; Chloé seule. Alice paie 250 € pour tous ; Chloé paie 40 € pour tous (1143×3, 571) → A +167,14 ; B −82,86 ; E −41,42 ; C −42,86 ; Martin +42,86 → Chloé → Alice 42,86 (un virement).
 - B5. Prêt Alice → Bruno 20 € : A +20, B −20 ; remboursement Bruno → Alice 20 € : 0.
 - B6. Suppression douce : ne compte plus ; restaurée : recompte.
-- B7. 100 € payés Alice 60 + cagnotte 40 ; somme payeurs ≠ montant → opération incohérente, exclue.
+- B7. 100 € payés Alice 60 + cagnotte 40 → valide (paiement mixte : A +10 ; B −50 ; POT +40 pour A, B). Même dépense avec payeurs Alice 60 + cagnotte 30 (somme 90 ≠ 100) → opération incohérente, signalée « à corriger », exclue.
 
 Virements :
 - S1. B1 → 2 ; B4 → 1 ; tous à 0 → 0.

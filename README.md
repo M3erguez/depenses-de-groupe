@@ -11,6 +11,7 @@ npm install        # installer les dépendances
 npm run dev        # serveur de développement
 npm run typecheck  # vérification TypeScript
 npm test           # tests (Vitest)
+npm run test:coverage  # tests + couverture du moteur de calcul (src/calc)
 npm run build      # build de production dans dist/
 npm run preview    # prévisualiser le build
 npm run icons      # régénérer les icônes PWA (public/)

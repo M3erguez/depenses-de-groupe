@@ -85,6 +85,10 @@ export function Accueil() {
       {!standalone && !invite && estIphone() && (
         <p class="aide">Dans Safari : Partager → Sur l’écran d’accueil</p>
       )}
+
+      <p class="lien-discret">
+        <a href="#/demo">Démonstration du calcul</a>
+      </p>
     </main>
   );
 }

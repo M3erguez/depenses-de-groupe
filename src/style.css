@@ -37,3 +37,13 @@ h1 { font-size: 1.6rem; margin: 0.5rem 0; }
 .bouton { background: var(--accent); color: #fff; border: 0; border-radius: 12px; padding: 0.9rem 1rem; font: inherit; font-weight: 600; min-height: 48px; cursor: pointer; }
 .bandeau { position: sticky; top: 0; z-index: 10; display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.6rem 1rem; background: var(--accent); color: #fff; }
 .bandeau button { background: #fff; color: #1f5f4a; border: 0; border-radius: 8px; padding: 0.5rem 0.9rem; font: inherit; font-weight: 600; min-height: 40px; cursor: pointer; }
+.lien-discret { color: var(--discret); font-size: 0.8rem; text-align: center; margin: 1rem 0 0; }
+.lien-discret a, a.discret { color: var(--discret); }
+.demo-cas { background: var(--carte); border: 1px solid var(--bord); border-radius: 12px; padding: 0.75rem 1rem; display: flex; flex-direction: column; gap: 0.5rem; }
+.demo-cas h2 { font-size: 1.15rem; margin: 0; }
+.demo-cas h3 { font-size: 0.95rem; margin: 0.25rem 0 0; color: var(--discret); }
+.demo-table { border-collapse: collapse; width: 100%; }
+.demo-table td { padding: 0.3rem 0; border-bottom: 1px solid var(--bord); }
+.demo-table tr.famille td { font-style: italic; }
+.demo-table .montant { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.demo-virements { margin: 0; padding-left: 1.2rem; }
