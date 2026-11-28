@@ -1,10 +1,11 @@
-// À remplacer par la configuration du projet Firebase
-// (la configuration web Firebase est publique : la sécurité repose sur les règles Firestore).
+// Configuration web du projet Firebase « depenses-de-groupe ».
+// Elle est publique par conception : la sécurité repose sur les règles Firestore
+// et sur la restriction de la clé par domaine (m3erguez.github.io).
 export const firebaseConfig = {
-  apiKey: 'FAKE-API-KEY',
-  authDomain: 'exemple.firebaseapp.com',
-  projectId: 'exemple',
-  storageBucket: 'exemple.appspot.com',
-  messagingSenderId: '000000000000',
-  appId: '1:000000000000:web:0000000000000000000000',
+  apiKey: 'AIzaSyDANwGHgeZ5QemhIIT8h_sM4i-6v_NeRCo',
+  authDomain: 'depenses-de-groupe.firebaseapp.com',
+  projectId: 'depenses-de-groupe',
+  storageBucket: 'depenses-de-groupe.firebasestorage.app',
+  messagingSenderId: '316818812802',
+  appId: '1:316818812802:web:2d9efbe5474c0d4d29e99b',
 };
