@@ -1,0 +1,380 @@
+# Architecture – Dépenses de groupe
+
+Référence technique pour tout le développement. Cahier des charges fonctionnel : document « Cahier des charges – Dépenses de groupe » (validé le 28/11/2026).
+
+## 1. Pile
+
+- **Vite + TypeScript strict**, **Preact + @preact/signals**, routage **wouter-preact** en mode hash (`#/groupe/abc`) car GitHub Pages ne réécrit pas les URL.
+- **vite-plugin-pwa** (Workbox `generateSW`, `registerType: 'prompt'`, message « Nouvelle version disponible »), icônes 192/512 + apple-touch-icon 180.
+- **Firebase JS SDK modulaire** : `initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) })`, `signInAnonymously`. Formule Spark : pas de Cloud Functions, pas de Cloud Storage.
+- **Vitest** (module de calcul, 100 %) ; **@firebase/rules-unit-testing** + émulateur Firestore en CI pour les règles.
+- **jsPDF + jspdf-autotable** en import dynamique.
+- Déploiement **GitHub Pages** via `.github/workflows/deploy.yml` (`actions/upload-pages-artifact` + `actions/deploy-pages`), `base: '/depenses-de-groupe/'`.
+- Interface **100 % en français**.
+
+Arborescence :
+- `src/calc/` : TypeScript pur sans Firebase (`money.ts`, `split.ts`, `presence.ts`, `balances.ts`, `settle.ts`).
+- `src/data/` : `firebase.ts`, écouteurs, `write.ts` (toute écriture = `writeBatch` document + entrée d'historique).
+- `src/ui/` : Accueil, Rejoindre, Choisir mon nom, puis par groupe : Dépenses, Soldes, Membres, Cagnotte, Historique, Réglages.
+- `src/export/` : PDF, JSON.
+
+### Pièges de plateforme
+1. **iPhone** : Safari et la PWA installée n'ont pas le même stockage. Si l'invitation s'ouvre hors mode standalone (`navigator.standalone` faux / `display-mode: standalone` faux), ne pas rattacher : afficher « Ajoutez l'app à l'écran d'accueil (Partager → Sur l'écran d'accueil), ouvrez-la puis tapez le code XXXX-XXXX ». Android : bouton « Installer » via `beforeinstallprompt`.
+2. Première ouverture **en ligne** obligatoire (`signInAnonymously`), ensuite hors ligne complet.
+3. `navigator.storage.persist()`.
+4. Montants : `inputmode="decimal"`, accepter « , » et « . » ; affichage `Intl.NumberFormat('fr-FR', {style:'currency', currency:'EUR'})`. PDF : remplacer U+202F par une espace ; vérifier « € ».
+5. Console Firebase (utilisateur, guidé) : auth anonyme, domaine autorisé `m3erguez.github.io`, restriction de la clé API par référent HTTP, App Check optionnel. La config Firebase est publique : la sécurité repose sur les règles.
+
+## 2. Modèle de données Firestore
+
+Conventions : ids générés côté client ; dates de séjour `'AAAA-MM-JJ'` ; montants en **centimes entiers** ; parts en **centièmes entiers** (`weightCenti` 100 = 1 part, 50 = 0,5). Aucun flottant dans les calculs.
+
+Audit commun à tout document modifiable : `createdAt, createdBy (memberId), updatedAt (serverTimestamp), updatedBy (memberId), updatedByUid, rev (int +1), deleted (bool), deletedAt, deletedBy`. Lecture avec `serverTimestamps: 'estimate'`.
+
+```
+users/{uid}                        groups: string[]            (propriétaire seul)
+invites/{code}                     code aléatoire 10 car. (sans 0/O/1/I, ~50 bits)
+  groupId, active: bool, createdAt
+groups/{g}
+  name, createdAt, createdByUid, organizers: string[] (memberIds),
+  status: 'ouvert'|'clos'|'suppression', inviteCode, categories: [{id,name,emoji}],
+  potHolderId: string|null,
+  potDecision: null|{mode:'porteur'|'parts'|'report'|'autre', note, decidedBy, decidedAt},
+  closedAt, closedBy, schemaVersion, updatedAt, updatedBy, rev
+groups/{g}/devices/{uid}           inviteCode, memberId|null, pinHash|null (vidé après rattachement),
+                                   revoked: bool, createdAt, lastSeenAt
+groups/{g}/pins/{memberId}         pinHash = SHA-256 hex de `${g}:${memberId}:${pin}`, createdAt (read: false)
+groups/{g}/members/{m}             name, weightCenti, familyId|null,
+                                   periods: [{from, to|null}] (triées, sans chevauchement, bornes incluses),
+                                   removed: bool, order: int, + audit
+groups/{g}/families/{f}            name, referentId, + audit
+groups/{g}/presets/{p}             name, memberIds: string[], + audit
+groups/{g}/operations/{id}
+  type: 'depense'|'transfert'|'versement'|'apport'|'sortie'
+  amountCents, date, label, categoryId|null
+  payers: [{who: memberId|'POT', amountCents}]        (depense ; somme = amountCents)
+  beneficiaries: [{memberId, weightCenti}]            (depense, apport)
+  from, to: memberId|null                              (transfert, versement, sortie)
+  subtype: 'pret'|'remboursement'|'reglement'|'reste_cagnotte'|null
+  hasReceipt: bool, clientCreatedAt: number, + audit
+groups/{g}/receipts/{operationId}  data: Bytes (viser 150–250 Ko, plafond règles 900 000 o),
+                                   mime, width, height, createdBy, createdAt (getDoc à la demande)
+groups/{g}/settlements/{id}        fromEntity, toEntity ('M:<id>'|'F:<id>'), fromMemberId, toMemberId,
+                                   amountCents, done, doneAt, doneBy, doneByUid
+groups/{g}/history/{id}            (ajout seul) coll, targetId,
+                                   action: create|update|delete|restore|revert|close|reopen,
+                                   before|null, after|null (sans octets photo), baseRev|null,
+                                   by, byUid, at: serverTimestamp, clientAt
+```
+
+### Hors ligne et historique
+- Chaque modification = `writeBatch` (document `rev+1` + entrée d'historique), atomique, mise en file hors ligne.
+- Conflit : dernière écriture gagne ; deux entrées d'historique avec le même `baseRev` sur le même `targetId` → marquées « version écrasée » + bouton « Revenir à cette version » (action `revert`).
+- Suppression douce + Corbeille « Restaurer ».
+- Écouteurs permanents sur un groupe ouvert : group, members, families, presets, operations (supprimées incluses, filtrées côté client), settlements. Historique à la demande (`orderBy('at','desc').limit(50)` ; `where('targetId','==',x).orderBy('at')` → index composite dans `firestore.indexes.json`).
+- Indicateur : `metadata.hasPendingWrites`, `fromCache`, `onSnapshotsInSync`, `navigator.onLine` → « Synchronisé » / « En attente (n) » / « Hors ligne ».
+- Écriture rejetée à la synchro (ex. groupe clos entre-temps) → « Modification refusée : le groupe est clos ».
+- Badge nouveautés : compter en mémoire les documents `updatedAt > lastSeenAt` et `updatedByUid ≠ moi` ; `lastSeenAt` en localStorage + `devices.lastSeenAt`, mis à jour après 2 s sur l'écran du groupe.
+- Quotas Spark (50 000 lectures/j, 20 000 écritures/j, 1 Gio) suffisants si photos < 250 Ko et non écoutées.
+
+### Inscription
+- Création de groupe (en ligne) en **deux lots** : (1) group + device créateur + member + pin ; (2) invite (limite d'appels `get` des règles).
+- Rejoindre : get `invites/{code}` → créer `devices/{uid}` (memberId null) → choisir un membre → si `pins/{m}` absent : créer pin + rattacher dans un lot ; sinon saisir le code et rattacher avec pinHash → vider `pinHash`.
+
+## 3. Règles de sécurité Firestore (proposition, à tester à l'émulateur)
+
+```
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function gPath(g) { return /databases/$(database)/documents/groups/$(g); }
+    function devPath(g) { return /databases/$(database)/documents/groups/$(g)/devices/$(request.auth.uid); }
+    function sub(g, coll, id) { return /databases/$(database)/documents/groups/$(g)/$(coll)/$(id); }
+
+    function isMember(g) {
+      return signedIn() && exists(devPath(g)) && get(devPath(g)).data.revoked == false;
+    }
+    function myId(g) { return get(devPath(g)).data.memberId; }
+    function isOrganizer(g) {
+      return isMember(g) && myId(g) != null && myId(g) in get(gPath(g)).data.organizers;
+    }
+    function purging(g) { return isOrganizer(g) && get(gPath(g)).data.status == 'suppression'; }
+
+    function memberAfter(g) {
+      return signedIn() && existsAfter(devPath(g)) && getAfter(devPath(g)).data.revoked == false;
+    }
+    function meAfter(g) { return getAfter(devPath(g)).data.memberId; }
+    function identifiedAfter(g) { return memberAfter(g) && meAfter(g) != null; }
+    function groupAfter(g) { return getAfter(gPath(g)).data; }
+    function organizerAfter(g) { return identifiedAfter(g) && meAfter(g) in groupAfter(g).organizers; }
+    function canEdit(g) { return identifiedAfter(g) && groupAfter(g).status == 'ouvert'; }
+    function stamped(g) {
+      return request.resource.data.updatedBy == meAfter(g)
+          && request.resource.data.updatedByUid == request.auth.uid
+          && request.resource.data.rev is int
+          && request.resource.data.deleted is bool;
+    }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+
+    function validMember() {
+      let d = request.resource.data;
+      return d.name is string && d.name.size() >= 1 && d.name.size() <= 40
+          && d.weightCenti is int && d.weightCenti >= 0 && d.weightCenti <= 1000
+          && d.periods is list && d.periods.size() <= 20
+          && d.removed is bool;
+    }
+    function validOp() {
+      let d = request.resource.data;
+      return d.type in ['depense', 'transfert', 'versement', 'apport', 'sortie']
+          && d.amountCents is int && d.amountCents >= 0 && d.amountCents <= 10000000
+          && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && (!('label' in d) || (d.label is string && d.label.size() <= 120));
+    }
+
+    match /users/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    match /invites/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if code.size() >= 10
+                    && organizerAfter(request.resource.data.groupId)
+                    && request.resource.data.active == true;
+      allow update: if isOrganizer(resource.data.groupId) && changed().hasOnly(['active']);
+      allow delete: if false;
+    }
+
+    match /groups/{g} {
+      allow read: if isMember(g);
+
+      allow create: if signedIn()
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.status == 'ouvert'
+        && request.resource.data.organizers is list
+        && request.resource.data.organizers.size() == 1
+        && getAfter(devPath(g)).data.memberId == request.resource.data.organizers[0]
+        && existsAfter(sub(g, 'members', request.resource.data.organizers[0]));
+
+      allow update: if
+        ( isOrganizer(g)
+          && request.resource.data.createdByUid == resource.data.createdByUid
+          && request.resource.data.organizers.size() >= 1 )
+        ||
+        ( isMember(g) && myId(g) != null && resource.data.status == 'ouvert'
+          && changed().hasOnly(['name', 'categories', 'potHolderId',
+                                'updatedAt', 'updatedBy', 'updatedByUid', 'rev']) );
+
+      allow delete: if purging(g);
+
+      match /devices/{uid} {
+        allow read: if signedIn() && (request.auth.uid == uid || isOrganizer(g));
+
+        allow create: if signedIn() && request.auth.uid == uid
+          && request.resource.data.revoked == false
+          && (
+            ( request.resource.data.memberId == null
+              && get(/databases/$(database)/documents/invites/$(request.resource.data.inviteCode)).data.groupId == g
+              && get(/databases/$(database)/documents/invites/$(request.resource.data.inviteCode)).data.active == true )
+            ||
+            ( !exists(gPath(g))
+              && getAfter(gPath(g)).data.createdByUid == request.auth.uid
+              && getAfter(sub(g, 'pins', request.resource.data.memberId)).data.pinHash
+                   == request.resource.data.pinHash )
+          );
+
+        allow update: if
+          ( signedIn() && request.auth.uid == uid && resource.data.revoked == false
+            && changed().hasOnly(['memberId', 'pinHash', 'lastSeenAt'])
+            && ( request.resource.data.memberId == resource.data.memberId
+                 || ( exists(sub(g, 'members', request.resource.data.memberId))
+                      && get(sub(g, 'members', request.resource.data.memberId)).data.removed == false
+                      && getAfter(sub(g, 'pins', request.resource.data.memberId)).data.pinHash
+                           == request.resource.data.pinHash ) ) )
+          ||
+          ( isOrganizer(g) && changed().hasOnly(['revoked']) );
+
+        allow delete: if purging(g);
+      }
+
+      match /pins/{m} {
+        allow read: if false;
+        allow create: if memberAfter(g)
+          && existsAfter(sub(g, 'members', m))
+          && request.resource.data.keys().hasOnly(['pinHash', 'createdAt'])
+          && request.resource.data.pinHash is string
+          && request.resource.data.pinHash.size() == 64;
+        allow update: if false;
+        allow delete: if isOrganizer(g);
+      }
+
+      match /members/{m} {
+        allow read: if isMember(g);
+        allow create: if canEdit(g) && stamped(g) && validMember();
+        allow update: if canEdit(g) && stamped(g) && validMember()
+          && (!changed().hasAny(['removed']) || organizerAfter(g));
+        allow delete: if purging(g);
+      }
+      match /operations/{id} {
+        allow read: if isMember(g);
+        allow create, update: if canEdit(g) && stamped(g) && validOp();
+        allow delete: if purging(g);
+      }
+      match /families/{id} {
+        allow read: if isMember(g);
+        allow create, update: if canEdit(g) && stamped(g);
+        allow delete: if purging(g);
+      }
+      match /presets/{id} {
+        allow read: if isMember(g);
+        allow create, update: if canEdit(g) && stamped(g);
+        allow delete: if purging(g);
+      }
+      match /receipts/{id} {
+        allow read: if isMember(g);
+        allow create: if canEdit(g)
+          && request.resource.data.data is bytes
+          && request.resource.data.data.size() <= 900000;
+        allow update: if false;
+        allow delete: if canEdit(g) || purging(g);
+      }
+      match /settlements/{id} {
+        allow read: if isMember(g);
+        allow create: if organizerAfter(g);
+        allow update: if identifiedAfter(g)
+          && changed().hasOnly(['done', 'doneAt', 'doneBy', 'doneByUid'])
+          && request.resource.data.doneByUid == request.auth.uid
+          && request.resource.data.doneBy == meAfter(g);
+        allow delete: if organizerAfter(g) || purging(g);
+      }
+      match /history/{id} {
+        allow read: if isMember(g);
+        allow create: if identifiedAfter(g)
+          && request.resource.data.by == meAfter(g)
+          && request.resource.data.byUid == request.auth.uid
+          && request.resource.data.at == request.time;
+        allow update: if false;
+        allow delete: if purging(g);
+      }
+    }
+  }
+}
+```
+
+Remarques :
+- Limite `get/exists` : 10 par requête, 20 par lot (accès répétés au même document comptés une fois). Tester à l'émulateur.
+- Les règles ne vérifient ni « somme des payeurs = montant » ni l'existence des bénéficiaires : le calcul marque une opération incohérente « à corriger » et l'exclut des soldes.
+- Retirer un membre : l'organisateur passe aussi `revoked: true` sur ses téléphones.
+- Changer le lien : nouvelle invite, ancienne `active: false`, mise à jour de `groups.inviteCode`.
+- **Limite du code à 4 chiffres** : la vraie barrière est le code d'invitation (~50 bits, non énumérable). Le code à 4 chiffres protège l'identité contre l'erreur et la curiosité, pas contre un membre déterminé qui scripte 10 000 essais (impossible de limiter les essais sans Cloud Functions). Parades : historique réversible, révocation des téléphones, réinitialisation du code, changement du lien, App Check optionnel.
+
+## 4. Algorithmes (`src/calc/`, pur)
+
+### 4.1 Présences
+- `isPresent(member, d)` : une période avec `from ≤ d` et (`to == null` ou `d ≤ to`) ; comparaison de chaînes ; arrivée et départ inclus.
+- Bénéficiaires par défaut d'une dépense datée `d` : membres non `removed`, présents à `d`, avec leur `weightCenti`. Personne → rien de coché + avertissement.
+- Réactivation : nouvelle période `{from: d, to: null}` ; départ : fixer `to` de la période ouverte.
+- Normalisation : tri, fusion des périodes qui se chevauchent ou se touchent ; refuser `to < from` et deux périodes ouvertes.
+
+### 4.2 Répartition au centime (plus grand reste, déterministe)
+`split(T, [{id, w}], seed)`, `T ≥ 0` centimes, `w` entiers :
+1. Écarter `w = 0` ; `W = Σw` ; `W = 0` → erreur.
+2. `q_i = floor(T·w_i / W)`, `r_i = (T·w_i) mod W` (entiers sûrs : `T·w ≤ 10^7·1000 < 2^53`).
+3. `R = T − Σq_i` (`0 ≤ R < n`).
+4. Trier par `r_i` décroissant, puis `fnv1a32(seed + '|' + id)` croissant, puis `id` ; +1 centime aux `R` premiers. `seed` = id de l'opération (rotation des centimes).
+5. Invariant `Σ = T`.
+
+Sert aussi aux payeurs multiples « répartir également », aux apports, au reste de cagnotte.
+
+### 4.3 Soldes
+Convention : `b > 0` = on doit de l'argent à cette entité. Entité `POT` = cagnotte, `caisse = −b(POT)`. Opérations `deleted` ignorées.
+
+| Opération | Effet |
+|---|---|
+| depense | chaque payeur `p` : `b[p] += montant_p` (p peut être POT) ; chaque bénéficiaire : `b[i] −= split(T, bénéf, id)_i` |
+| transfert A→B de X (prêt, remboursement, règlement) | `b[A] += X` ; `b[B] −= X` |
+| versement A→cagnotte X | `b[A] += X` ; `b[POT] −= X` |
+| apport sans provenance X | `b[POT] −= X` ; bénéficiaires (défaut : présents à la date) `b[i] += split(X)_i` |
+| sortie cagnotte → A de X | `b[POT] += X` ; `b[A] −= X` |
+
+- Invariant : `Σ b(membres) + b(POT) = 0`.
+- Cagnotte jamais négative : à l'enregistrement, si `caisse − part cagnotte < 0`, avertir (« La cagnotte ne contient que 49,00 € ») et proposer de ramener la part cagnotte au disponible, le reste au membre du téléphone. Alerte rouge si des modifications concurrentes la font passer sous 0.
+- Familles : `b(F) = Σ b(membres)` ; virements vers/depuis `referentId` ; récap total + détail.
+
+Reste de cagnotte à la clôture (opérations datées du dernier jour, `subtype: 'reste_cagnotte'`) :
+- `porteur` (défaut, et plan provisoire) : sortie de toute la caisse vers `potHolderId`.
+- `parts` : sorties vers chaque membre selon `split(caisse, parts par défaut)`.
+- `report` : dépense payée par la cagnotte pour tous selon les parts, « Report vers le séjour suivant ».
+- `autre` : opérations libres + note.
+- Ensuite `b(POT) = 0`.
+
+### 4.4 Minimisation des virements
+1. Entités = familles + membres sans famille, `b ≠ 0`, ordre canonique `|b|` décroissant puis id.
+2. **n ≤ 20 : optimum exact.** Min virements = `n − k`, `k` = nombre max de sous-ensembles disjoints de somme nulle. `sum[mask]` incrémental ; `dp[mask] = max_i dp[mask \ i] + (sum[mask] == 0 ? 1 : 0)`. O(n·2ⁿ) (~20 M ops), Int8Array + Float64Array de 2²⁰ ; Web Worker si besoin. Reconstruction : depuis le masque plein, retirer le plus petit `i` tel que `dp[mask] == dp[mask\i] + [sum(mask)==0]` ; les éléments retirés entre deux masques de somme nulle forment un groupe.
+3. Dans chaque groupe : glouton (plus gros débiteur ↔ plus gros créancier, `min(|d|, c)`), ≤ k−1 virements, optimal car le groupe n'a pas de sous-ensemble strict de somme nulle.
+4. **n > 20** : paires exactes (`b_i = −b_j`) puis glouton (≤ n−1, pas toujours optimal).
+5. Sortie triée (débiteur, créancier, montant) au centime.
+
+Virements « fait » : pendant le séjour, cocher une ligne du plan provisoire crée un transfert `reglement`. À la clôture, un lot : opérations de reste de cagnotte + `settlements` + `status: 'clos'` + historique ; ensuite seul `done` change. Réouverture : settlements `done` → transferts `reglement`, autres supprimés, opérations de reste de cagnotte `deleted`.
+
+## 5. Cas de test chiffrés (Vitest)
+
+Membres de test : Alice, Bruno, Chloé, David, Emma, Fanny.
+
+| # | Entrée | Attendu |
+|---|---|---|
+| R1 | 100,00 € ; A, B, C à 100 | 3333/3333/3333 + 1 centime par hash ; total 10000 ; même seed = même résultat |
+| R2 | 10,00 € ; A 100, B 100, Emma 50 | 400/400/200 |
+| R3 | 10,01 € ; A 100, B 100, Emma 50 | 401/400/200 (ou 400/401) selon hash |
+| R4 | 0,07 € ; A 100, Emma 50 | 5/2 |
+| R5 | 0,01 € ; trois à 100 | 1/0/0 |
+| R6 | 0 € | tous 0 |
+| R7 | un bénéficiaire | il reçoit tout |
+| R8 | poids tous à 0 | erreur |
+| R9 | 300 dépenses de 0,01 € à trois (seeds différents) | chacun entre 80 et 120 ; total 300 |
+| R10 | 250,00 € ; A, B, C 100, Emma 50 | 7143/7143/7143/3571 |
+
+Présences :
+- P1. Alice 01/07–10/07 ; Bruno 03/07–05/07 puis 08/07–(ouverte). 04/07 : A+B ; 05/07 : A+B ; 06/07 : A ; 12/07 : B ; 30/06 : personne (avertissement).
+- P2. 01–05 + 06–09 → 01–09 ; 01–05 + 03–08 → 01–08 ; `to < from` refusé ; deux ouvertes refusé.
+- P3. Membre `removed` jamais coché par défaut, solde toujours compté.
+
+Soldes :
+- B1. Alice paie 90 € pour A, B, C ; Bruno paie 30 € pour A, B → A +45,00 ; B −15,00 ; C −30,00. Virements : Chloé → Alice 30,00 ; Bruno → Alice 15,00.
+- B2. Alice verse 50, Bruno verse 50, apport sans provenance 9 € pour A, B, C, cagnotte paie 60 € pour A, B, C → A +33 ; B +33 ; C −17 ; POT −49 (caisse 49). `porteur` (Alice) : A −16 ; B +33 ; C −17 → Chloé → Bruno 17,00 ; Alice → Bruno 16,00. `report` : 49 € partagés 1633/1633/1634 (hash), ex. A +16,67 ; B +16,67 ; C −33,34.
+- B3. Caisse 49,00, dépense 60 € tout cagnotte → avertissement, proposition 49,00 + 11,00 membre.
+- B4. Famille Martin = Alice 1, Bruno 1, Emma 0,5 ; Chloé seule. Alice paie 250 € pour tous ; Chloé paie 40 € pour tous (1143×3, 571) → A +167,14 ; B −82,86 ; E −41,42 ; C −42,86 ; Martin +42,86 → Chloé → Alice 42,86 (un virement).
+- B5. Prêt Alice → Bruno 20 € : A +20, B −20 ; remboursement Bruno → Alice 20 € : 0.
+- B6. Suppression douce : ne compte plus ; restaurée : recompte.
+- B7. 100 € payés Alice 60 + cagnotte 40 ; somme payeurs ≠ montant → opération incohérente, exclue.
+
+Virements :
+- S1. B1 → 2 ; B4 → 1 ; tous à 0 → 0.
+- S2. A +5, B +5, C −3, D −7 (×100) → 3.
+- S3. A +30, B −30, C +10, D −10 → 2.
+- S4. A +60 ; B +50 ; C −40 ; D −30 ; F −30 ; E −10 : glouton seul 5, DP 4 (D→A 30, F→A 30, C→B 40, E→B 10).
+- S5. Propriétés aléatoires (fast-check ~1000) : conservation par entité, montants entiers > 0, ≤ n−1, DP ≤ glouton, déterminisme.
+- S6. 21 entités non nulles → glouton, ≤ 20 virements, exact.
+
+Règles (émulateur) : non-membre ne lit rien ; `list` invites refusé ; code faux refusé ; invite inactive refusée ; membre ne change pas `removed` ; groupe clos : opération refusée, cochage settlement accepté ; `pins` jamais lisible ; historique avec `by` usurpé refusé.
+
+## 6. Étapes de développement
+
+| # | Étape | Contenu | Test sur téléphone | Modèle |
+|---|---|---|---|---|
+| 0 | Socle | Vite/Preact/TS, PWA, déploiement Pages, connexion anonyme, écran d'accueil | Installer, ouvrir hors ligne | Sonnet |
+| 1 | Moteur de calcul | split, présences, soldes, virements + tests §5 | CI verte + page démo B1–B4 | Opus |
+| 2 | Groupes et accès | Création, invite, rejoindre, parcours iPhone, nom + code, « Mes groupes », règles + tests émulateur | Deux téléphones dans un groupe | Opus |
+| 3 | Membres | Parts, présences, familles, groupes réutilisables | Gérer 20 membres | Sonnet |
+| 4 | Dépenses et soldes | Formulaire complet, liste, soldes, plan provisoire | Rejouer B4 → 42,86 | Sonnet + revue Opus |
+| 5 | Hors ligne et historique | Lots + historique, indicateur, corbeille, versions, conflits, badge | Mode avion sur deux téléphones | Opus |
+| 6 | Cagnotte et transferts | Porteur, versements, apports, paiement partiel, caisse négative, prêts, remboursements | Rejouer B2, B3 | Sonnet |
+| 7 | Clôture | Reste de cagnotte, plan figé, « fait », lecture seule, réouverture | Clore et cocher depuis un autre téléphone | Sonnet + revue Opus |
+| 8 | Photos | Compression canvas (1280 px, ~0,6, < 250 Ko), doc séparé, affichage à la demande | Photo de ticket | Sonnet |
+| 9 | Exports | JSON complet, PDF | Télécharger le PDF | Sonnet |
+| 10 | Rôles | Co-organisateur, transmission, retrait + révocation, lien, réinitialisation code, suppression du groupe | Scénarios à deux téléphones | Sonnet + revue Opus |
+| 11 | Finitions | Textes français, accessibilité, états vides, aide à l'installation | Recette complète | Haiku |
+
+Risques : parcours iPhone, limite `get` des règles dans les lots, écritures hors ligne rejetées après clôture, poids des photos.
