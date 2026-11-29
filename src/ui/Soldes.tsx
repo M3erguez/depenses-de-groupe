@@ -3,17 +3,32 @@ import { computeBalances, formatEuros, settlementEntities, type EntityRef, type 
 import { donneesReglement, planProvisoire } from '../data/cagnotte';
 import { aujourdhui } from '../data/dates';
 import { db } from '../data/firebase';
-import { cocherVirement, ecrireLots, preparerReouverture, texteDecision, texteProgression, texteVirement, type Virement } from '../data/cloture';
+import {
+  cocherVirement,
+  ecrireLots,
+  lireEtatServeur,
+  MESSAGE_CONNEXION_CLOTURE,
+  operationsPourCloture,
+  planFigeCoherent,
+  preparerReouverture,
+  texteDecision,
+  texteProgression,
+  texteVirement,
+  type Virement,
+} from '../data/cloture';
 import { enMs } from '../data/historique';
 import { formaterDate } from '../data/dates';
 import { creerDepense, nouvelIdOperation } from '../data/operations';
+import { erreurEcriture } from './ecriture';
 import { lancer } from './ecriture';
 import { ListeSoldes } from './ListeSoldes';
 import { PageGroupe, type DonneesGroupe } from './PageGroupe';
 
 function ContenuSoldesOuvert({ d }: { d: DonneesGroupe }) {
-  const { g, membres, familles, operations, moi, groupe, auteur, peutEcrire } = d;
+  const { g, membres, familles, moi, groupe, auteur, peutEcrire } = d;
   const porteurId = groupe?.potHolderId ?? null;
+  // Virements figés restés là (réouverture interrompue) : ceux cochés « fait » comptent comme règlements.
+  const operations = useMemo(() => operationsPourCloture(d.operations, d.virements, aujourdhui()), [d.operations, d.virements]);
   const resultat = useMemo(
     () => planProvisoire({ members: membres, families: familles, operations }, porteurId, aujourdhui()),
     [membres, familles, operations, porteurId],
@@ -127,6 +142,7 @@ function ContenuSoldesClos({ d }: { d: DonneesGroupe }) {
   const entites = useMemo(() => settlementEntities(input, bilan), [membres, familles, operations, bilan]);
   const [aConfirmer, setAConfirmer] = useState<string | null>(null);
   const [reouvrir, setReouvrir] = useState(false);
+  const [envoi, setEnvoi] = useState(false);
   const nom = (id: string) => membres.find((m) => m.id === id)?.name ?? 'membre inconnu';
   const famille = (ref: EntityRef) => (ref.startsWith('F:') ? familles.find((f) => f.id === ref.slice(2)) : undefined);
 
@@ -139,20 +155,32 @@ function ContenuSoldesClos({ d }: { d: DonneesGroupe }) {
     if (!db || !auteur) return;
     lancer(cocherVirement(db, g, auteur, v.id, fait));
   };
-  const rouvrir = () => {
+  const coherent = planFigeCoherent(entites, virements);
+  const rouvrir = async () => {
+    if (!db || !auteur || !groupe || envoi) return;
+    setEnvoi(true);
+    // Données du SERVEUR : un virement coché « fait » sur un autre téléphone juste avant ne doit pas être perdu.
+    let serveur;
+    try {
+      serveur = await lireEtatServeur(db, g);
+    } catch {
+      setEnvoi(false);
+      erreurEcriture.value = { message: MESSAGE_CONNEXION_CLOTURE, code: 'unavailable' };
+      return;
+    }
+    setEnvoi(false);
     setReouvrir(false);
-    if (!db || !auteur || !groupe) return;
+    if (serveur.groupe?.status !== 'clos') return;
     lancer(
       ecrireLots(
         db,
         g,
         auteur,
         preparerReouverture({
-          groupe: { ...groupe, id: g },
+          groupe: { ...serveur.groupe, id: g },
           auteur,
-          virements,
-          operations,
-          nouvelIdOperation: () => nouvelIdOperation(db!, g),
+          virements: serveur.virements,
+          operations: serveur.operations,
           now: Date.now(),
           aujourdhuiStr: aujourdhui(),
         }),
@@ -169,6 +197,12 @@ function ContenuSoldesClos({ d }: { d: DonneesGroupe }) {
         </p>
       )}
       <ListeSoldes bilan={bilan} entites={entites} membres={membres} moi={moi} />
+      {d.charge && d.virementsCharges && !coherent && (
+        <p class="erreur" role="alert" data-testid="plan-incoherent">
+          Les virements figés ne correspondent pas aux soldes (clôture interrompue, faite en même temps sur deux téléphones ou avec des données pas encore à jour).{' '}
+          {d.organisateur ? 'Rouvrez le séjour puis clôturez-le à nouveau.' : 'Prévenez un organisateur : il doit rouvrir le séjour puis le clôturer à nouveau.'}
+        </p>
+      )}
       <div class="carte virements">
         <span class="discret">Virements à faire</span>
         {liste.length === 0 ? (
@@ -239,7 +273,7 @@ function ContenuSoldesClos({ d }: { d: DonneesGroupe }) {
             supprimées (retrouvables dans la corbeille de l’historique).
           </span>
           <div class="actions-ligne">
-            <button type="button" class="bouton petit" onClick={rouvrir}>
+            <button type="button" class="bouton petit" onClick={rouvrir} disabled={envoi}>
               Oui, rouvrir le séjour
             </button>
             <button type="button" class="lien-bouton" onClick={() => setReouvrir(false)}>

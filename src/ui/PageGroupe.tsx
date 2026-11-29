@@ -5,7 +5,7 @@ import { collection, onSnapshotsInSync, orderBy, query } from 'firebase/firestor
 import { computeBalances, type GroupDoc } from '../calc';
 import { db, uid } from '../data/firebase';
 import { formaterCode } from '../data/codes';
-import { texteBandeauClos, type Virement } from '../data/cloture';
+import { separerOrphelines, texteBandeauClos, texteInterruption, type Virement } from '../data/cloture';
 import type { Operation } from '../data/depenses';
 import { compterNouveautes, enMs, texteNouveautes } from '../data/historique';
 import type { Famille, Membre, Preset } from '../data/membres';
@@ -36,9 +36,17 @@ export interface DonneesGroupe {
   membres: Membre[];
   familles: Famille[];
   presets: Preset[];
+  /** Opérations comptées (sur un groupe ouvert, sans les restes de cagnotte orphelins). */
   operations: Operation[];
+  /**
+   * Groupe ouvert : opérations de reste de cagnotte laissées par une clôture interrompue. Elles ne
+   * comptent pas ; la clôture suivante les supprime. Toujours vide sur un groupe clos.
+   */
+  orphelines: Operation[];
   /** Virements figés à la clôture (`settlements`) : vide tant que le séjour est ouvert. */
   virements: Virement[];
+  /** Les virements figés sont arrivés (contrôle du plan figé). */
+  virementsCharges: boolean;
   /** Le séjour est clôturé (lecture seule ; seul le cochage « fait » reste possible). */
   clos: boolean;
   /** Téléphone identifié : peut cocher « fait » dans un séjour clos. */
@@ -128,6 +136,7 @@ function useDonneesGroupe(g: string): { donnees: DonneesGroupe; refuse: boolean;
   const gd = groupe.data ?? null;
   const vuServeur = telephone.data === undefined ? undefined : enMs(telephone.data?.lastSeenAt);
   const vuAvant = repereVisite(g, vuServeur) ?? null;
+  const { comptees, orphelines } = useMemo(() => separerOrphelines(operations.data ?? [], gd?.status), [operations.data, gd?.status]);
   const donnees: DonneesGroupe = {
     g,
     groupe: gd,
@@ -137,8 +146,10 @@ function useDonneesGroupe(g: string): { donnees: DonneesGroupe; refuse: boolean;
     membres: membres.data ?? [],
     familles: (familles.data ?? []).filter((f) => !f.deleted),
     presets: (presets.data ?? []).filter((p) => !p.deleted),
-    operations: operations.data ?? [],
+    operations: comptees,
+    orphelines,
     virements: virements.data ?? [],
+    virementsCharges: virements.data !== undefined,
     clos: gd?.status === 'clos',
     peutCocher: !!gd && !!moi && gd.status === 'clos',
     toutesFamilles: familles.data ?? [],
@@ -265,6 +276,11 @@ export function PageGroupe({ g, onglet, sansBarre = false, children }: Props) {
           </p>
         )}
         {gd && gd.status !== 'ouvert' && gd.status !== 'clos' && <p class="info">Groupe en cours de suppression : lecture seule.</p>}
+        {gd?.status === 'ouvert' && donnees.charge && donnees.virementsCharges && (donnees.orphelines.length > 0 || donnees.virements.length > 0) && (
+          <p class="avertissement" role="status" data-testid="cloture-interrompue">
+            {texteInterruption(donnees.orphelines.length, donnees.virements.filter((v) => v.done).length)}
+          </p>
+        )}
         {erreurEcriture.value && (
           <p class="erreur" role="alert">
             {messageErreurEcriture(erreurEcriture.value, gd?.status)}{' '}

@@ -1,7 +1,21 @@
 import { useMemo, useState } from 'preact/hooks';
 import { useLocation } from 'wouter-preact';
 import { computeBalances, formatEuros, settlementEntities, type PotDecisionMode } from '../calc';
-import { apercuCloture, dernierJourParDefaut, ecrireLots, nouvelIdVirement, obstacleCloture, preparerCloture, texteResteCagnotte, texteVirement } from '../data/cloture';
+import {
+  apercuCloture,
+  dernierJourParDefaut,
+  ecartAvecServeur,
+  ecrireLots,
+  lireEtatServeur,
+  MESSAGE_CONNEXION_CLOTURE,
+  obstacleCloture,
+  operationsPourCloture,
+  prefixeResteCagnotte,
+  preparerCloture,
+  texteResteCagnotte,
+  texteVirement,
+} from '../data/cloture';
+import { aujourdhui } from '../data/dates';
 import { db } from '../data/firebase';
 import { lancer } from './ecriture';
 import { ListeSoldes } from './ListeSoldes';
@@ -37,10 +51,15 @@ function ecrireBrouillon(g: string, b: Brouillon | null) {
 }
 
 function Assistant({ d }: { d: DonneesGroupe }) {
-  const { g, membres, familles, operations, groupe, moi, auteur } = d;
+  const { g, membres, familles, operations, groupe, moi, auteur, orphelines, virements } = d;
   const [, naviguer] = useLocation();
   const brouillon = useMemo(() => lireBrouillon(g), [g]);
-  const input = useMemo(() => ({ members: membres, families: familles, operations }), [membres, familles, operations]);
+  // Opérations comptées (sans les restes orphelins d'une clôture interrompue) + règlements des
+  // virements figés restés « fait » après une réouverture interrompue.
+  const input = useMemo(
+    () => ({ members: membres, families: familles, operations: operationsPourCloture(operations, virements, aujourdhui()) }),
+    [membres, familles, operations, virements],
+  );
   const caisse = useMemo(() => computeBalances(input).caisseCents, [input]);
   const porteurId = groupe?.potHolderId ?? null;
   const nom = (id: string) => membres.find((m) => m.id === id)?.name ?? 'membre inconnu';
@@ -49,7 +68,10 @@ function Assistant({ d }: { d: DonneesGroupe }) {
   const [mode, setMode] = useState<PotDecisionMode>(brouillon?.mode ?? (porteurId ? 'porteur' : 'parts'));
   const [note, setNote] = useState(brouillon?.note ?? '');
   const [dernierJour, setDernierJour] = useState(() => dernierJourParDefaut(operations));
-  const [idPrefixe] = useState(() => `reste_cagnotte-${Math.random().toString(36).slice(2, 8)}`);
+  // Identifiants fixés par la version du groupe : un nouvel essai réécrit les mêmes documents.
+  const idPrefixe = prefixeResteCagnotte(groupe?.rev ?? 0);
+  const [envoi, setEnvoi] = useState(false);
+  const [refus, setRefus] = useState<string | null>(null);
 
   // Une décision n'est demandée que s'il reste de l'argent (ou si « autre » a été choisi avant de saisir les mouvements).
   const avecReste = caisse > 0 || brouillon !== null;
@@ -69,16 +91,38 @@ function Assistant({ d }: { d: DonneesGroupe }) {
   const suivant = () => setEtape(etape === 1 ? (avecReste ? 2 : 3) : 3);
   const precedent = () => setEtape(etape === 3 ? (avecReste ? 2 : 1) : 1);
 
-  const clore = () => {
-    if (!db || !auteur || !groupe || apercu.etat !== 'ok') return;
+  const clore = async () => {
+    if (!db || !auteur || !groupe || apercu.etat !== 'ok' || envoi) return;
+    setRefus(null);
+    setEnvoi(true);
+    // Le plan figé doit être calculé sur les données du SERVEUR : hors ligne, ou avec des
+    // modifications pas encore synchronisées, il serait faux (et resterait faux une fois clos).
+    let ecart: string | null;
+    try {
+      const serveur = await lireEtatServeur(db, g);
+      ecart =
+        serveur.groupe?.status !== 'ouvert'
+          ? 'Ce séjour vient d’être clôturé sur un autre téléphone.'
+          : ecartAvecServeur({ groupe, operations: [...operations, ...orphelines], membres, familles: d.toutesFamilles, virements }, serveur);
+    } catch {
+      ecart = MESSAGE_CONNEXION_CLOTURE;
+    }
+    setEnvoi(false);
+    if (ecart) {
+      setRefus(ecart);
+      return;
+    }
     const lots = preparerCloture({
       groupe: { ...groupe, id: g },
       auteur,
       apercu,
       mode: modeEffectif,
       note: modeEffectif === 'autre' ? note : '',
-      nouvelId: () => nouvelIdVirement(db!, g),
       now: Date.now(),
+      orphelines,
+      virementsRestants: virements,
+      idsOperations: [...operations, ...orphelines].map((o) => o.id),
+      aujourdhuiStr: aujourdhui(),
     });
     ecrireBrouillon(g, null);
     lancer(ecrireLots(db, g, auteur, lots));
@@ -178,6 +222,11 @@ function Assistant({ d }: { d: DonneesGroupe }) {
         </>
       )}
 
+      {refus && (
+        <p class="erreur" role="alert" data-testid="refus-cloture">
+          {refus}
+        </p>
+      )}
       <div class="actions">
         {etape < 3 ? (
           <button
@@ -189,8 +238,8 @@ function Assistant({ d }: { d: DonneesGroupe }) {
             Continuer
           </button>
         ) : (
-          <button class="bouton" type="button" onClick={clore} disabled={apercu.etat !== 'ok' || !auteur} data-testid="confirmer-cloture">
-            Clôturer le séjour
+          <button class="bouton" type="button" onClick={clore} disabled={apercu.etat !== 'ok' || !auteur || envoi} data-testid="confirmer-cloture">
+            {envoi ? 'Vérification…' : 'Clôturer le séjour'}
           </button>
         )}
         {etape > 1 && (

@@ -1089,6 +1089,13 @@ try {
     await a.getByTestId('avertissement-cloture').getByText(/lecture seule/).waitFor();
     assert.equal(await a.getByTestId('apercu-virement').count(), 2);
     await A.page.screenshot({ path: `${CAPTURES}/38-cloture-confirmation.png`, fullPage: true });
+    // Hors ligne, la clôture est refusée : le plan figé doit être calculé sur les données du serveur.
+    await A.ctx.setOffline(true);
+    await a.getByTestId('confirmer-cloture').click();
+    await a.getByTestId('refus-cloture').getByText(/Connexion Internet nécessaire/).waitFor({ timeout: 30000 });
+    assert.equal(await A.page.getByTestId('bandeau-clos').count(), 0);
+    await A.ctx.setOffline(false);
+    await synchro(A.page).getByText('Synchronisé').waitFor({ timeout: 30000 });
     await a.getByTestId('confirmer-cloture').click();
     await A.page.getByTestId('bandeau-clos').waitFor();
     assert.match(normaliser(await A.page.getByTestId('bandeau-clos').textContent()), /^Séjour clôturé le \d\d\/\d\d\/\d{4} — lecture seule$/);
@@ -1105,6 +1112,7 @@ try {
     const hist = (await adminFs(`groups/${gC}/history`)).documents.map((d) => d.fields.action.stringValue);
     assert.equal(hist.filter((h) => h === 'close').length, 1);
     await progression(A.page).getByText('0 virement sur 2 fait').waitFor();
+    assert.equal(await A.page.getByTestId('plan-incoherent').count(), 0, 'plan figé cohérent avec les soldes');
     await A.page.screenshot({ path: `${CAPTURES}/39-soldes-clos.png`, fullPage: true });
   });
 
@@ -1207,6 +1215,7 @@ try {
     assert.equal(await caisse(P.page), '60,00 €');
     await onglet(A.page, 'Soldes');
     await A.page.getByTestId('cloturer').waitFor();
+    assert.equal(await A.page.getByTestId('cloture-interrompue').count(), 0);
   });
 
   console.log('\nParcours de bout en bout : tout est passé.');

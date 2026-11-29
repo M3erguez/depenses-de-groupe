@@ -33,6 +33,7 @@ import {
   type EntreeHistorique,
 } from '../data/historique';
 import { restaurer, restaurerFamille, revenirAVersion, type DocLu } from '../data/versions';
+import { estResteCagnotte } from '../data/cloture';
 import { lancer } from './ecriture';
 import { PageGroupe, type DonneesGroupe } from './PageGroupe';
 
@@ -218,7 +219,7 @@ function Corbeille({ d }: { d: DonneesGroupe }) {
               <a class="lien-bouton" href={lienElement(d.g, { coll: x.coll, targetId: x.doc.id })}>
                 Voir l’historique
               </a>
-              {d.peutEcrire && (
+              {d.peutEcrire && !estResteCagnotte(x.doc) && (
                 <button class="bouton secondaire petit" type="button" onClick={() => restaurerElement(x)}>
                   Restaurer
                 </button>
@@ -369,7 +370,7 @@ function Versions({ d, coll, id }: { d: DonneesGroupe; coll: string; id: string 
           const ch = e.action === 'update' || e.action === 'revert' ? champsChanges(coll, e.before, e.after, ctx) : [];
           const estActuelle = e === derniere;
           const possible =
-            d.peutEcrire && !!actuel && !estActuelle && versionRetablissable(e) && champsRetour(coll, actuel, e.after!, { organisateur: d.organisateur }) !== null;
+            d.peutEcrire && !!actuel && !estResteCagnotte(actuel) && !estActuelle && versionRetablissable(e) && champsRetour(coll, actuel, e.after!, { organisateur: d.organisateur }) !== null;
           const ms = instantEntree(e);
           return (
             <li key={e.id} class={`carte version ${ecrasee ? 'ecrasee' : ''}`} data-testid="version">

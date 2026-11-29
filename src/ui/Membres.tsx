@@ -90,7 +90,9 @@ function ContenuMembres({ d, inviter }: { d: DonneesGroupe; inviter: boolean }) 
   const { g, groupe: gd, moi, auteur, peutEcrire, membres: tous, familles: listeFamilles, presets: listePresets } = d;
 
   const [onglet, setOnglet] = useState<Onglet>('membres');
-  const [edition, setEdition] = useState<Edition>(undefined);
+  const [editionDemandee, setEdition] = useState<Edition>(undefined);
+  // Séjour clôturé (ou téléphone sans nom) pendant qu'un formulaire est ouvert : il se referme.
+  const edition = peutEcrire ? editionDemandee : undefined;
   const [confirmer, setConfirmer] = useState<string | null>(null);
   const [invitation, setInvitation] = useState(inviter);
 

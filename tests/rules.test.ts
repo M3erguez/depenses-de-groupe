@@ -64,8 +64,20 @@ import { changerPorteur, creerDepense, modifierDepense, nouvelIdOperation, suppr
 import { donneesReglement } from '../src/data/cagnotte';
 import { marquerVuServeur, restaurer, restaurerFamille, revenirAVersion } from '../src/data/versions';
 import { detecterConflits, type EntreeHistorique } from '../src/data/historique';
-import { apercuCloture, cocherVirement, ecrireLots, nbEcritures, preparerCloture, preparerReouverture, type Virement } from '../src/data/cloture';
-import type { CalcInput, MemberInput, OperationInput } from '../src/calc';
+import {
+  apercuCloture,
+  cocherVirement,
+  ecrireLots,
+  nbEcritures,
+  operationsPourCloture,
+  planFigeCoherent,
+  prefixeResteCagnotte,
+  preparerCloture,
+  preparerReouverture,
+  separerOrphelines,
+  type Virement,
+} from '../src/data/cloture';
+import { computeBalances, settlementEntities, type CalcInput, type MemberInput, type OperationInput } from '../src/calc';
 
 let env: RulesTestEnvironment;
 
@@ -996,11 +1008,17 @@ describe('étape 7 : clôture, lecture seule et réouverture', () => {
   }
   /** Lots de clôture (décision « porteur » = Alice) calculés comme l'application. */
   async function lotsCloture(db: Firestore, g: string, auteur: { memberId: string; uid: string }, mode: 'porteur' | 'parts' | 'report' = 'porteur') {
-    const input = await entree(db, g);
-    const apercu = apercuCloture(input, { mode, potHolderId: auteur.memberId, lastDay: aujourdhui(), idPrefix: `rc${Math.random().toString(36).slice(2, 6)}`, now: 1 });
+    const brut = await entree(db, g);
+    const groupe = await groupeLu(db, g);
+    const virementsRestants = (await lire(db, g, 'settlements')) as unknown as Virement[];
+    const { comptees, orphelines } = separerOrphelines(brut.operations, groupe.status);
+    const input = { ...brut, operations: operationsPourCloture(comptees, virementsRestants, aujourdhui()) };
+    const apercu = apercuCloture(input, { mode, potHolderId: auteur.memberId, lastDay: aujourdhui(), idPrefix: prefixeResteCagnotte(groupe.rev), now: 1 });
     if (apercu.etat !== 'ok') throw new Error(apercu.message);
-    let n = 0;
-    return preparerCloture({ groupe: await groupeLu(db, g), auteur, apercu, mode, note: '', nouvelId: () => `s${++n}`, now: Date.now() });
+    return preparerCloture({
+      groupe, auteur, apercu, mode, note: '', now: Date.now(),
+      orphelines: orphelines as never, virementsRestants, idsOperations: brut.operations.map((o) => o.id), aujourdhuiStr: aujourdhui(),
+    });
   }
 
   it('l’organisateur clôture : opérations de reste de cagnotte, plan figé, status clos, potDecision et historique `close`', async () => {
@@ -1086,7 +1104,7 @@ describe('étape 7 : clôture, lecture seule et réouverture', () => {
     const operations = (await lire(alice, g, 'operations')) as never;
     const lotsOuv = (db: Firestore, auteur: { memberId: string; uid: string }) =>
       groupeLu(db, g).then((groupe) =>
-        preparerReouverture({ groupe, auteur, virements, operations, nouvelIdOperation: () => nouvelIdOperation(db, g), now: Date.now(), aujourdhuiStr: aujourdhui() }),
+        preparerReouverture({ groupe, auteur, virements, operations, now: Date.now(), aujourdhuiStr: aujourdhui() }),
       );
     await assertFails(ecrireLots(bruno, g, parBruno, await lotsOuv(bruno, parBruno)));
     expect((await getDoc(doc(alice, 'groups', g))).data()!.status).toBe('clos');
@@ -1101,6 +1119,112 @@ describe('étape 7 : clôture, lecture seule et réouverture', () => {
     expect((await lire(alice, g, 'history')).filter((h) => h.action === 'reopen')).toHaveLength(1);
     // Le séjour est de nouveau modifiable par tous.
     await assertSucceeds(creerDepense(bruno, g, parBruno, nouvelIdOperation(bruno, g), depenseDe(mBruno, 500, [mBruno])));
+  });
+
+  const restesActifs = async (db: Firestore, g: string) => (await lire(db, g, 'operations')).filter((o) => o.subtype === 'reste_cagnotte' && o.deleted === false);
+  const planCoherentServeur = async (db: Firestore, g: string) => {
+    const input = await entree(db, g);
+    const bilan = computeBalances(input);
+    return planFigeCoherent(settlementEntities(input, bilan), (await lire(db, g, 'settlements')) as unknown as Virement[]);
+  };
+
+  it('clôture interrompue après le premier lot : le nouvel essai réutilise ou supprime les restes orphelins, sans doublon', async () => {
+    const { alice, g, mAlice, parAlice } = await sejour();
+    // Premier essai « parts » : seul le premier lot (opérations de reste de cagnotte) arrive au serveur.
+    const essai1 = await lotsCloture(alice, g, parAlice, 'parts');
+    await assertSucceeds(ecrireLots(alice, g, parAlice, [essai1[0]!]));
+    expect((await groupeLu(alice, g)).status).toBe('ouvert');
+    expect(await restesActifs(alice, g)).toHaveLength(2);
+    // Elles sont orphelines : les soldes du séjour les ignorent (caisse de 40 € toujours là).
+    const brut = await entree(alice, g);
+    const { comptees, orphelines } = separerOrphelines(brut.operations, 'ouvert');
+    expect(orphelines).toHaveLength(2);
+    expect(computeBalances({ ...brut, operations: comptees }).caisseCents).toBe(4000);
+    // Nouvel essai, décision « porteur » : les orphelines sont supprimées en douceur dans le premier lot.
+    await assertSucceeds(ecrireLots(alice, g, parAlice, await lotsCloture(alice, g, parAlice, 'porteur')));
+    expect((await groupeLu(alice, g)).status).toBe('clos');
+    const restes = await restesActifs(alice, g);
+    expect(restes).toHaveLength(1);
+    expect(restes[0]).toMatchObject({ type: 'sortie', amountCents: 4000, to: mAlice });
+    expect(computeBalances(await entree(alice, g)).caisseCents).toBe(0);
+    expect(await lire(alice, g, 'settlements')).toHaveLength(1);
+    expect(await planCoherentServeur(alice, g)).toBe(true);
+  });
+
+  it('clôture interrompue puis même décision : les mêmes documents sont réécrits (identifiants fixés par la version du groupe)', async () => {
+    const { alice, g, parAlice } = await sejour();
+    const essai1 = await lotsCloture(alice, g, parAlice, 'parts');
+    await assertSucceeds(ecrireLots(alice, g, parAlice, [essai1[0]!]));
+    const ids1 = (await restesActifs(alice, g)).map((o) => o.id).sort();
+    await assertSucceeds(ecrireLots(alice, g, parAlice, await lotsCloture(alice, g, parAlice, 'parts')));
+    const restes = await restesActifs(alice, g);
+    expect(restes.map((o) => o.id).sort()).toEqual(ids1);
+    expect(restes.reduce((n, o) => n + (o.amountCents as number), 0)).toBe(4000);
+    expect(await planCoherentServeur(alice, g)).toBe(true);
+  });
+
+  it('deux clôtures préparées en même temps (deux téléphones) : la seconde est refusée en entier, rien n’est doublé', async () => {
+    const { alice, g, parAlice } = await sejour();
+    const a = await lotsCloture(alice, g, parAlice, 'porteur');
+    const b = await lotsCloture(alice, g, parAlice, 'porteur');
+    await assertSucceeds(ecrireLots(alice, g, parAlice, a));
+    await assertFails(ecrireLots(alice, g, parAlice, [b.at(-1)!]));
+    await assertFails(ecrireLots(alice, g, parAlice, b));
+    expect(await restesActifs(alice, g)).toHaveLength(1);
+    expect(await lire(alice, g, 'settlements')).toHaveLength(1);
+    expect((await lire(alice, g, 'history')).filter((h) => h.action === 'close')).toHaveLength(1);
+    expect(await planCoherentServeur(alice, g)).toBe(true);
+  });
+
+  it('clôturer / rouvrir deux fois, réouverture envoyée deux fois : chaque virement « fait » ne devient qu’un seul règlement', async () => {
+    const { alice, bruno, g, parAlice, parBruno } = await sejour();
+    const rouvrir = async () => {
+      const groupe = await groupeLu(alice, g);
+      const virements = (await lire(alice, g, 'settlements')) as unknown as Virement[];
+      const operations = (await lire(alice, g, 'operations')) as never;
+      return preparerReouverture({ groupe, auteur: parAlice, virements, operations, now: Date.now(), aujourdhuiStr: aujourdhui() });
+    };
+    for (let tour = 0; tour < 2; tour++) {
+      await assertSucceeds(ecrireLots(alice, g, parAlice, await lotsCloture(alice, g, parAlice)));
+      expect(await planCoherentServeur(alice, g)).toBe(true);
+      const virements = await lire(alice, g, 'settlements');
+      if (tour === 0) {
+        expect(virements).toHaveLength(1);
+        await assertSucceeds(cocherVirement(bruno, g, parBruno, virements[0]!.id, true));
+      } else {
+        // Le règlement de la première clôture est compté : plus rien à faire.
+        expect(virements).toHaveLength(0);
+      }
+      // Deux téléphones de l'organisateur envoient la même réouverture.
+      const l1 = await rouvrir();
+      const l2 = await rouvrir();
+      await assertSucceeds(ecrireLots(alice, g, parAlice, l1));
+      await assertSucceeds(ecrireLots(alice, g, parAlice, l2));
+      const ops = await lire(alice, g, 'operations');
+      expect(ops.filter((o) => o.subtype === 'reglement' && o.deleted === false)).toHaveLength(1);
+      expect(ops.filter((o) => o.subtype === 'reste_cagnotte' && o.deleted === false)).toHaveLength(0);
+      expect(await lire(alice, g, 'settlements')).toHaveLength(0);
+      expect(computeBalances(await entree(alice, g)).caisseCents).toBe(4000);
+    }
+  });
+
+  it('réouverture interrompue (virements figés restés sur le groupe ouvert) : la clôture suivante les convertit, sans double plan', async () => {
+    const { alice, bruno, g, parAlice, parBruno } = await sejour();
+    await assertSucceeds(ecrireLots(alice, g, parAlice, await lotsCloture(alice, g, parAlice)));
+    const [v] = await lire(alice, g, 'settlements');
+    await assertSucceeds(cocherVirement(bruno, g, parBruno, v!.id, true));
+    // Seul le passage à « ouvert » arrive (le reste du lot est perdu).
+    const lots = preparerReouverture({
+      groupe: await groupeLu(alice, g), auteur: parAlice, virements: [], operations: (await lire(alice, g, 'operations')) as never, now: Date.now(), aujourdhuiStr: aujourdhui(),
+    });
+    await assertSucceeds(ecrireLots(alice, g, parAlice, lots));
+    expect(await lire(alice, g, 'settlements')).toHaveLength(1);
+    // Nouvelle clôture : le virement « fait » devient un règlement, l'ancien plan disparaît, le nouveau est vide.
+    await assertSucceeds(ecrireLots(alice, g, parAlice, await lotsCloture(alice, g, parAlice)));
+    expect(await lire(alice, g, 'settlements')).toHaveLength(0);
+    expect((await lire(alice, g, 'operations')).filter((o) => o.subtype === 'reglement')).toHaveLength(1);
+    expect(await restesActifs(alice, g)).toHaveLength(1);
+    expect(await planCoherentServeur(alice, g)).toBe(true);
   });
 
   it('20 membres, famille, 19 virements : clôture (20 opérations de reste de cagnotte) puis réouverture, limites de lot et d’appels get respectées', async () => {
@@ -1135,7 +1259,7 @@ describe('étape 7 : clôture, lecture seule et réouverture', () => {
     // Réouverture : 19 suppressions + 20 suppressions douces + groupe, en un lot.
     const virements = (await lire(alice, g, 'settlements')) as unknown as Virement[];
     const operations = (await lire(alice, g, 'operations')) as never;
-    const ouv = preparerReouverture({ groupe: await groupeLu(alice, g), auteur: parAlice, virements, operations, nouvelIdOperation: () => nouvelIdOperation(alice, g), now: Date.now(), aujourdhuiStr: aujourdhui() });
+    const ouv = preparerReouverture({ groupe: await groupeLu(alice, g), auteur: parAlice, virements, operations, now: Date.now(), aujourdhuiStr: aujourdhui() });
     expect(ouv).toHaveLength(1);
     await assertSucceeds(ecrireLots(alice, g, parAlice, ouv));
     expect((await lire(alice, g, 'settlements'))).toHaveLength(0);
