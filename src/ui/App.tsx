@@ -5,9 +5,11 @@ import { BandeauMiseAJour } from './BandeauMiseAJour';
 import { ChoisirNom } from './ChoisirNom';
 import { Demo } from './Demo';
 import { Groupe } from './Groupe';
+import { FormDepense } from './FormDepense';
 import { Membres } from './Membres';
 import { NouveauGroupe } from './NouveauGroupe';
 import { RejoindreLien, SaisirCode } from './Rejoindre';
+import { Soldes } from './Soldes';
 
 export function App() {
   return (
@@ -21,6 +23,8 @@ export function App() {
         <Route path="/groupe/:g/nom">{(p) => <ChoisirNom key={p.g} params={p as { g: string }} />}</Route>
         <Route path="/groupe/:g/inviter">{(p) => <Groupe key={p.g} params={p as { g: string }} inviter />}</Route>
         <Route path="/groupe/:g/membres">{(p) => <Membres key={p.g} params={p as { g: string }} />}</Route>
+        <Route path="/groupe/:g/soldes">{(p) => <Soldes key={p.g} params={p as { g: string }} />}</Route>
+        <Route path="/groupe/:g/depense/:id">{(p) => <FormDepense key={`${p.g}/${p.id}`} params={p as { g: string; id: string }} />}</Route>
         <Route path="/groupe/:g">{(p) => <Groupe key={p.g} params={p as { g: string }} />}</Route>
         <Route path="/demo" component={Demo} />
         <Route>

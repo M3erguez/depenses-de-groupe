@@ -1,0 +1,170 @@
+import { useEffect, useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
+import { useLocation } from 'wouter-preact';
+import { collection, orderBy, query } from 'firebase/firestore';
+import type { GroupDoc } from '../calc';
+import { db, uid } from '../data/firebase';
+import { formaterCode } from '../data/codes';
+import type { Operation } from '../data/depenses';
+import type { Famille, Membre, Preset } from '../data/membres';
+import type { Auteur } from '../data/write';
+import { erreurEcriture } from './ecriture';
+import { copier, lienPour, partagerOuCopier, useDocument, useRequete } from './outils';
+
+export type Onglet = 'depenses' | 'soldes' | 'membres';
+
+/** Onglets du bas. Étapes 6 et 5 : ajouter ici « Cagnotte » et « Historique » (la barre défile si besoin). */
+const ONGLETS: Array<{ id: Onglet; nom: string; lien: (g: string) => string }> = [
+  { id: 'depenses', nom: 'Dépenses', lien: (g) => `#/groupe/${g}` },
+  { id: 'soldes', nom: 'Soldes', lien: (g) => `#/groupe/${g}/soldes` },
+  { id: 'membres', nom: 'Membres', lien: (g) => `#/groupe/${g}/membres` },
+];
+
+/** Données d'un groupe ouvert, écoutées en permanence (architecture §2) ; tout fonctionne hors ligne. */
+export interface DonneesGroupe {
+  g: string;
+  groupe: GroupDoc | null;
+  moi: string | null;
+  auteur: Auteur | null;
+  peutEcrire: boolean;
+  membres: Membre[];
+  familles: Famille[];
+  presets: Preset[];
+  operations: Operation[];
+  /** Les premiers instantanés ne sont pas tous arrivés. */
+  charge: boolean;
+}
+
+export function Inviter({ nom, code, fermer }: { nom: string; code: string; fermer: () => void }) {
+  const lien = lienPour(code);
+  const [message, setMessage] = useState<string | null>(null);
+  const partager = async () => {
+    const r = await partagerOuCopier('Dépenses de groupe', `Rejoignez « ${nom} » :`, lien);
+    if (r === 'copie') setMessage('Lien copié');
+    if (r === 'echec') setMessage('Copie impossible : sélectionnez le lien ci-dessus');
+  };
+  return (
+    <div class="carte inviter" role="dialog" aria-label="Inviter">
+      <p>Envoyez ce lien aux membres du groupe :</p>
+      <input class="lien-invitation" readOnly value={lien} onFocus={(e) => e.currentTarget.select()} data-testid="lien" />
+      <button class="bouton" type="button" onClick={partager}>
+        Partager le lien
+      </button>
+      <p class="discret">Ou donnez le code d’invitation :</p>
+      <p class="code-invitation" data-testid="code">
+        {formaterCode(code)}
+      </p>
+      <button
+        class="bouton secondaire"
+        type="button"
+        onClick={async () => setMessage((await copier(formaterCode(code))) ? 'Code copié' : 'Copie impossible')}
+      >
+        Copier le code
+      </button>
+      {message && <p class="info" role="status">{message}</p>}
+      <button class="lien-bouton" type="button" onClick={fermer}>
+        Fermer
+      </button>
+    </div>
+  );
+}
+
+function useDonneesGroupe(g: string): { donnees: DonneesGroupe; refuse: boolean; sansNom: boolean } {
+  const u = uid.value;
+  const groupe = useDocument<GroupDoc>(`groups/${g}`);
+  const telephone = useDocument<{ memberId: string | null }>(u ? `groups/${g}/devices/${u}` : null);
+  const membres = useRequete<Membre>(u ? `membres-${g}` : null, () => query(collection(db!, 'groups', g, 'members'), orderBy('order')));
+  const familles = useRequete<Famille>(u ? `familles-${g}` : null, () => query(collection(db!, 'groups', g, 'families')));
+  const presets = useRequete<Preset>(u ? `presets-${g}` : null, () => query(collection(db!, 'groups', g, 'presets')));
+  const operations = useRequete<Operation>(u ? `operations-${g}` : null, () => query(collection(db!, 'groups', g, 'operations')));
+
+  const moi = telephone.data?.memberId ?? null;
+  const gd = groupe.data ?? null;
+  const donnees: DonneesGroupe = {
+    g,
+    groupe: gd,
+    moi,
+    auteur: u && moi ? { memberId: moi, uid: u } : null,
+    peutEcrire: !!gd && !!moi && gd.status === 'ouvert',
+    membres: membres.data ?? [],
+    familles: (familles.data ?? []).filter((f) => !f.deleted),
+    presets: (presets.data ?? []).filter((p) => !p.deleted),
+    operations: operations.data ?? [],
+    charge: !!gd && membres.data !== undefined && operations.data !== undefined && familles.data !== undefined,
+  };
+  return {
+    donnees,
+    refuse: groupe.refuse || telephone.data === null,
+    sansNom: !!telephone.data && !telephone.enAttente && telephone.data.memberId == null,
+  };
+}
+
+interface Props {
+  g: string;
+  onglet: Onglet;
+  /** Affiche la fenêtre d'invitation dès l'ouverture (après la création du groupe). */
+  inviter?: boolean;
+  /** Masque la barre d'onglets (formulaires). */
+  sansBarre?: boolean;
+  children: (d: DonneesGroupe) => ComponentChildren;
+}
+
+/**
+ * Écran d'un groupe : titre, erreurs d'écriture, contenu de l'onglet et barre d'onglets en bas
+ * (mobile d'abord). Gère aussi l'accès refusé et la redirection vers le choix du nom.
+ */
+export function PageGroupe({ g, onglet, inviter = false, sansBarre = false, children }: Props) {
+  const [, naviguer] = useLocation();
+  const { donnees, refuse, sansNom } = useDonneesGroupe(g);
+  const [ouvert, setOuvert] = useState(inviter);
+
+  useEffect(() => {
+    if (sansNom) naviguer(`/groupe/${g}/nom`, { replace: true });
+  }, [sansNom]);
+
+  if (refuse) {
+    return (
+      <main class="page">
+        <p class="erreur">Vous n’avez pas accès à ce groupe</p>
+        <a class="bouton secondaire" href="#/">Mes groupes</a>
+      </main>
+    );
+  }
+  const gd = donnees.groupe;
+
+  return (
+    <>
+      <main class={`page ${sansBarre ? '' : 'avec-barre'}`}>
+        <a class="retour" href="#/">‹ Mes groupes</a>
+        <div class="entete-groupe">
+          <h1>{gd?.name ?? '…'}</h1>
+          {gd && !ouvert && (
+            <button class="lien-bouton" type="button" onClick={() => setOuvert(true)}>
+              Inviter
+            </button>
+          )}
+        </div>
+        {gd && ouvert && <Inviter nom={gd.name} code={gd.inviteCode} fermer={() => setOuvert(false)} />}
+        {gd && gd.status !== 'ouvert' && <p class="info">Groupe clos : lecture seule.</p>}
+        {erreurEcriture.value && (
+          <p class="erreur" role="alert">
+            {erreurEcriture.value}{' '}
+            <button type="button" class="lien-bouton" onClick={() => (erreurEcriture.value = null)}>
+              Fermer
+            </button>
+          </p>
+        )}
+        {children(donnees)}
+      </main>
+      {!sansBarre && (
+        <nav class="barre-onglets" aria-label="Sections du groupe">
+          {ONGLETS.map((o) => (
+            <a key={o.id} href={o.lien(g)} class="onglet-bas" aria-current={onglet === o.id ? 'page' : undefined}>
+              {o.nom}
+            </a>
+          ))}
+        </nav>
+      )}
+    </>
+  );
+}

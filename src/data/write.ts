@@ -104,3 +104,32 @@ export function ecrire(db: Firestore, g: string, auteur: Auteur, modifications: 
   for (const m of modifications) ajouterAuLot(batch, db, g, auteur, m);
   return batch.commit();
 }
+
+/** Données d'un document sans son identifiant (ce qu'on garde dans l'historique). */
+export function sansId<T extends { id: string }>(d: T): DocumentData {
+  const { id: _id, ...reste } = d;
+  return reste;
+}
+
+/** Modification d'un document existant : champs + audit (`rev + 1`) ; `avant` = dernier état lu. */
+export function modificationAudit(
+  coll: string,
+  avant: { id: string; rev: number },
+  champs: DocumentData,
+  auteur: Auteur,
+  action: Modification['action'] = 'update',
+): Modification {
+  return {
+    coll,
+    id: avant.id,
+    action,
+    data: { ...champs, ...champsModification(auteur, avant.rev) },
+    before: sansId(avant),
+    baseRev: avant.rev,
+  };
+}
+
+/** Suppression douce (`deleted: true`), réversible. */
+export function suppressionDouce(coll: string, avant: { id: string; rev: number }, auteur: Auteur): Modification {
+  return modificationAudit(coll, avant, { deleted: true, deletedAt: serverTimestamp(), deletedBy: auteur.memberId }, auteur, 'delete');
+}

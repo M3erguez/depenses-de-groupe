@@ -103,3 +103,43 @@ select { font: inherit; font-size: 1rem; padding: 0.75rem 0.85rem; border: 1px s
 .danger { color: #b3261e; }
 .bouton.danger { background: #b3261e; color: #fff; }
 @media (prefers-color-scheme: dark) { .danger { color: #ffb4ab; } }
+
+/* Étape 4 : dépenses et soldes */
+.page.avec-barre { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
+.entete-groupe { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.entete-groupe h1 { margin: 0.25rem 0; }
+.barre-onglets { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; gap: 0.25rem; padding: 0.35rem 0.5rem calc(0.35rem + env(safe-area-inset-bottom)); background: var(--carte); border-top: 1px solid var(--bord); overflow-x: auto; }
+.onglet-bas { flex: 1 0 auto; min-width: 5rem; min-height: 48px; display: flex; align-items: center; justify-content: center; border-radius: 10px; color: var(--discret); text-decoration: none; font-weight: 600; padding: 0 0.75rem; }
+.onglet-bas[aria-current='page'] { background: var(--accent); color: #fff; }
+.bouton-flottant { position: sticky; bottom: calc(4.75rem + env(safe-area-inset-bottom)); align-self: stretch; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); }
+.total-sejour { display: flex; justify-content: space-between; align-items: baseline; }
+.total-sejour strong { font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+.jour { list-style: none; margin: 0; display: flex; flex-direction: column; padding: 0.5rem 0.25rem; }
+.jour-date::first-letter { text-transform: uppercase; }
+.jour-date { padding: 0.25rem 0.75rem; }
+.ligne-depense { display: flex; flex-direction: column; gap: 0.1rem; padding: 0.6rem 0.75rem; color: var(--texte); text-decoration: none; border-top: 1px solid var(--bord); min-height: 48px; }
+.montant { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.a-corriger { color: #b3261e; font-weight: 600; font-size: 0.875rem; }
+.puces { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0.25rem 0; }
+.puce { border: 1px solid var(--accent); background: var(--carte); color: var(--accent); border-radius: 999px; padding: 0.5rem 0.9rem; font: inherit; font-weight: 600; min-height: 44px; cursor: pointer; }
+.ligne-payeur { display: flex; align-items: center; gap: 0.5rem; padding: 0.25rem 0; }
+.ligne-payeur select { flex: 1 1 8rem; min-width: 0; }
+.champ-montant { width: 6.5rem; flex: none; text-align: right; }
+.ligne-benef { display: flex; align-items: center; gap: 0.5rem; }
+.ligne-benef .choix-membre { flex: 1; min-width: 0; }
+.champ-part { width: 4rem; flex: none; text-align: center; padding: 0.4rem; min-height: 40px; }
+.apercu-montant { width: 5.5rem; text-align: right; font-variant-numeric: tabular-nums; color: var(--discret); flex: none; }
+.avertissement { color: #8a5a00; background: #fff4de; border-radius: 10px; padding: 0.6rem 0.85rem; margin: 0.25rem 0; font-weight: 600; }
+@media (prefers-color-scheme: dark) { .avertissement { color: #ffd591; background: #3d2b05; } .a-corriger { color: #ffb4ab; } }
+.erreur p { margin: 0.15rem 0; }
+.solde { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.solde.recevoir { color: #1b7a4f; }
+.solde.devoir { color: #b3261e; }
+.solde.a-jour { color: var(--discret); font-weight: 500; }
+@media (prefers-color-scheme: dark) { .solde.recevoir { color: #6fd9a8; } .solde.devoir { color: #ffb4ab; } }
+.solde-famille summary { cursor: pointer; list-style: none; }
+.solde-famille summary::-webkit-details-marker { display: none; }
+.detail-famille { list-style: none; margin: 0.5rem 0 0; padding: 0.5rem 0 0 0.75rem; border-top: 1px solid var(--bord); display: flex; flex-direction: column; gap: 0.35rem; }
+.virements { display: flex; flex-direction: column; gap: 0.5rem; }
+.liste-virements { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; font-weight: 600; }
+.a-jour-texte { margin: 0; }

@@ -10,13 +10,11 @@ import {
   collection,
   doc,
   getDocFromServer,
-  serverTimestamp,
   FirestoreError,
-  type DocumentData,
   type Firestore,
 } from 'firebase/firestore';
 import type { FamilyDoc, Id, MemberData, MemberDoc, Period, PresetDoc, WeightCenti, WithId } from '../calc/types';
-import { champsCreation, champsModification, ecrire, type Auteur, type Modification } from './write';
+import { champsCreation, ecrire, modificationAudit, suppressionDouce, type Auteur, type Modification } from './write';
 
 export type Membre = WithId<MemberDoc>;
 export type Famille = WithId<FamilyDoc>;
@@ -25,26 +23,7 @@ export type Preset = WithId<PresetDoc>;
 /** Erreur de saisie avec un message prêt à afficher. */
 export class ErreurMembres extends Error {}
 
-/** Données d'un document sans son identifiant (ce qu'on garde dans l'historique). */
-function sansId<T extends { id: string }>(d: T): DocumentData {
-  const { id: _id, ...reste } = d;
-  return reste;
-}
-
-function modification(coll: string, avant: WithId<{ rev: number }>, champs: DocumentData, auteur: Auteur, action: Modification['action'] = 'update'): Modification {
-  return {
-    coll,
-    id: avant.id,
-    action,
-    data: { ...champs, ...champsModification(auteur, avant.rev) },
-    before: sansId(avant),
-    baseRev: avant.rev,
-  };
-}
-
-function suppressionDouce(coll: string, avant: WithId<{ rev: number }>, auteur: Auteur): Modification {
-  return modification(coll, avant, { deleted: true, deletedAt: serverTimestamp(), deletedBy: auteur.memberId }, auteur, 'delete');
-}
+const modification = modificationAudit;
 
 // ------------------------------------------------------------------ membres
 

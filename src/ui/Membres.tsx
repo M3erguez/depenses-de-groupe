@@ -1,19 +1,12 @@
 import { useEffect, useState } from 'preact/hooks';
-import { collection, orderBy, query } from 'firebase/firestore';
 import { db, uid } from '../data/firebase';
 import { libellePresence } from '../data/dates';
-import { aUnTelephone, retirerMembre, type Famille, type Membre, type Preset } from '../data/membres';
-import type { Auteur } from '../data/write';
-import { erreurEcriture, lancer } from './ecriture';
+import { aUnTelephone, retirerMembre, type Famille, type Membre } from '../data/membres';
+import { lancer } from './ecriture';
 import { FormMembre } from './FormMembre';
 import { FormFamille, FormPreset, ListeFamilles, ListePresets } from './Familles';
-import { libellePart, useDocument, useRequete } from './outils';
-
-interface GroupeDoc {
-  name: string;
-  organizers: string[];
-  status: string;
-}
+import { libellePart } from './outils';
+import { PageGroupe, type DonneesGroupe } from './PageGroupe';
 
 type Onglet = 'membres' | 'familles' | 'groupes';
 /** `undefined` : liste ; `null` : nouvel élément ; sinon identifiant de l'élément modifié. */
@@ -83,38 +76,24 @@ function CarteMembre({
 
 /** `#/groupe/:g/membres` : membres, familles et groupes réutilisables. */
 export function Membres({ params }: { params: { g: string } }) {
-  const g = params.g;
-  const u = uid.value;
-  const groupe = useDocument<GroupeDoc>(`groups/${g}`);
-  const telephone = useDocument<{ memberId: string | null }>(u ? `groups/${g}/devices/${u}` : null);
-  const membres = useRequete<Membre>(u ? `membres-${g}` : null, () => query(collection(db!, 'groups', g, 'members'), orderBy('order')));
-  const familles = useRequete<Famille>(u ? `familles-${g}` : null, () => query(collection(db!, 'groups', g, 'families')));
-  const presets = useRequete<Preset>(u ? `presets-${g}` : null, () => query(collection(db!, 'groups', g, 'presets')));
+  return (
+    <PageGroupe g={params.g} onglet="membres">
+      {(d) => <ContenuMembres d={d} />}
+    </PageGroupe>
+  );
+}
+
+function ContenuMembres({ d }: { d: DonneesGroupe }) {
+  const { g, groupe: gd, moi, auteur, peutEcrire, membres: tous, familles: listeFamilles, presets: listePresets } = d;
 
   const [onglet, setOnglet] = useState<Onglet>('membres');
   const [edition, setEdition] = useState<Edition>(undefined);
   const [confirmer, setConfirmer] = useState<string | null>(null);
 
-  const moi = telephone.data?.memberId ?? null;
-  const gd = groupe.data;
-  const tous = membres.data ?? [];
   const actifs = tous.filter((m) => !m.removed);
   const retires = tous.filter((m) => m.removed);
-  const listeFamilles = (familles.data ?? []).filter((f) => !f.deleted);
-  const listePresets = (presets.data ?? []).filter((p) => !p.deleted);
   const organisateur = !!gd && !!moi && gd.organizers.includes(moi);
-  const peutEcrire = !!gd && !!moi && gd.status === 'ouvert';
-  const auteur: Auteur | null = u && moi ? { memberId: moi, uid: u } : null;
   const tels = useTelephones(g, actifs.map((m) => m.id));
-
-  if (groupe.refuse || telephone.data === null) {
-    return (
-      <main class="page">
-        <p class="erreur">Vous n’avez pas accès à ce groupe</p>
-        <a class="bouton secondaire" href="#/">Mes groupes</a>
-      </main>
-    );
-  }
 
   const changerOnglet = (o: Onglet) => {
     setOnglet(o);
@@ -156,7 +135,6 @@ export function Membres({ params }: { params: { g: string } }) {
             Ajouter un membre
           </button>
         )}
-        {gd.status !== 'ouvert' && <p class="info">Groupe clos : lecture seule.</p>}
         <ul class="liste" aria-label="Membres">
           {actifs.map((m) => (
             <CarteMembre
@@ -204,8 +182,7 @@ export function Membres({ params }: { params: { g: string } }) {
   }
 
   return (
-    <main class="page">
-      <a class="retour" href={`#/groupe/${g}`}>‹ {gd?.name ?? 'Groupe'}</a>
+    <>
       <div class="onglets" role="tablist">
         {(
           [
@@ -219,15 +196,7 @@ export function Membres({ params }: { params: { g: string } }) {
           </button>
         ))}
       </div>
-      {erreurEcriture.value && (
-        <p class="erreur" role="alert">
-          {erreurEcriture.value}{' '}
-          <button type="button" class="lien-bouton" onClick={() => (erreurEcriture.value = null)}>
-            Fermer
-          </button>
-        </p>
-      )}
       {contenu}
-    </main>
+    </>
   );
 }

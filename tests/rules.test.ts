@@ -54,6 +54,8 @@ import {
   type Preset,
 } from '../src/data/membres';
 import { aujourdhui } from '../src/data/dates';
+import { CATEGORIES_PAR_DEFAUT, type DonneesDepense, type Operation } from '../src/data/depenses';
+import { creerDepense, modifierDepense, nouvelIdOperation, supprimerDepense } from '../src/data/operations';
 
 let env: RulesTestEnvironment;
 
@@ -607,5 +609,140 @@ describe('étape 3 : membres, familles, groupes réutilisables', () => {
     expect(await aUnTelephone(bruno, g, chloe.id)).toBe(false);
     // Un non-membre ne sait rien (refus aussi, mais il n'a de toute façon accès à rien d'autre).
     await assertFails(getDoc(doc(anonyme(), 'groups', g, 'pins', chloe.id)));
+  });
+});
+
+describe('étape 4 : dépenses (opérations)', () => {
+  const donnees = (mAlice: string, mBruno: string, extra: Partial<DonneesDepense> = {}): DonneesDepense => ({
+    type: 'depense',
+    amountCents: 25000,
+    date: aujourdhui(),
+    label: 'Courses',
+    categoryId: 'courses',
+    payers: [{ who: mAlice, amountCents: 25000 }],
+    beneficiaries: [
+      { memberId: mAlice, weightCenti: 100 },
+      { memberId: mBruno, weightCenti: 50 },
+    ],
+    from: null,
+    to: null,
+    subtype: null,
+    ...extra,
+  });
+  const lireOps = async (db: Firestore, g: string) =>
+    (await getDocs(collection(db, 'groups', g, 'operations'))).docs.map((d) => ({ ...d.data(), id: d.id }) as unknown as Operation);
+  const historique = async (db: Firestore, g: string, targetId: string) =>
+    (await getDocs(collection(db, 'groups', g, 'history'))).docs.map((d) => d.data()).filter((h) => h.targetId === targetId);
+  const lireGroupe = async (db: Firestore, g: string) => (await getDoc(doc(db, 'groups', g))).data()!;
+
+  it('création : document complet (audit, rev 1, clientCreatedAt) + historique ; catégories par défaut écrites dans le même lot', async () => {
+    const { alice, bruno, g, mAlice, mBruno } = await groupeAvecBruno();
+    const auteur = { memberId: mBruno, uid: 'bruno' };
+    const id = nouvelIdOperation(bruno, g);
+    const groupe = await lireGroupe(bruno, g);
+    expect(groupe.categories).toEqual([]);
+    await assertSucceeds(creerDepense(bruno, g, auteur, id, donnees(mAlice, mBruno), groupe as never));
+
+    const [op] = await lireOps(alice, g);
+    expect(op).toMatchObject({
+      id,
+      type: 'depense',
+      amountCents: 25000,
+      label: 'Courses',
+      rev: 1,
+      deleted: false,
+      createdBy: mBruno,
+      updatedBy: mBruno,
+      updatedByUid: 'bruno',
+      hasReceipt: false,
+      payers: [{ who: mAlice, amountCents: 25000 }],
+    });
+    expect(typeof op!.clientCreatedAt).toBe('number');
+    expect((await historique(alice, g, id)).map((h) => h.action)).toEqual(['create']);
+
+    const apres = await lireGroupe(alice, g);
+    expect(apres.categories).toEqual(CATEGORIES_PAR_DEFAUT);
+    expect(apres.rev).toBe(groupe.rev + 1);
+    expect(apres.updatedBy).toBe(mBruno);
+    expect((await historique(alice, g, g)).filter((h) => h.action === 'update')).toHaveLength(1);
+
+    // Une deuxième dépense ne touche plus au groupe (catégories déjà présentes).
+    const id2 = nouvelIdOperation(bruno, g);
+    await assertSucceeds(creerDepense(bruno, g, auteur, id2, donnees(mAlice, mBruno, { amountCents: 100, payers: [{ who: mAlice, amountCents: 100 }] }), apres as never));
+    expect((await lireGroupe(alice, g)).rev).toBe(apres.rev);
+  });
+
+  it('modification : rev + 1, historique avant/après ; sans changement, rien n’est écrit', async () => {
+    const { alice, bruno, g, mAlice, mBruno } = await groupeAvecBruno();
+    const auteur = { memberId: mAlice, uid: 'alice' };
+    const id = nouvelIdOperation(alice, g);
+    await assertSucceeds(creerDepense(alice, g, auteur, id, donnees(mAlice, mBruno)));
+    const avant = (await lireOps(alice, g))[0]!;
+
+    await assertSucceeds(modifierDepense(alice, g, auteur, avant, donnees(mAlice, mBruno)));
+    expect((await lireOps(alice, g))[0]!.rev).toBe(1);
+
+    // Bruno corrige le montant et les payeurs.
+    const parBruno = { memberId: mBruno, uid: 'bruno' };
+    const nouv = donnees(mAlice, mBruno, {
+      amountCents: 30000,
+      label: 'Courses du marché',
+      payers: [{ who: mAlice, amountCents: 20000 }, { who: mBruno, amountCents: 10000 }],
+    });
+    await assertSucceeds(modifierDepense(bruno, g, parBruno, avant, nouv));
+    const apres = (await lireOps(alice, g))[0]!;
+    expect(apres).toMatchObject({ amountCents: 30000, label: 'Courses du marché', rev: 2, updatedBy: mBruno, createdBy: mAlice });
+    const hist = (await historique(alice, g, id)).find((h) => h.action === 'update')!;
+    expect(hist).toMatchObject({ baseRev: 1, by: mBruno });
+    expect(hist.before.amountCents).toBe(25000);
+    expect(hist.after.amountCents).toBe(30000);
+  });
+
+  it('suppression douce : deleted, deletedBy, rev + 1, historique « delete » ; le document reste lisible', async () => {
+    const { alice, bruno, g, mAlice, mBruno } = await groupeAvecBruno();
+    const id = nouvelIdOperation(alice, g);
+    await assertSucceeds(creerDepense(alice, g, { memberId: mAlice, uid: 'alice' }, id, donnees(mAlice, mBruno)));
+    const avant = (await lireOps(alice, g))[0]!;
+    await assertSucceeds(supprimerDepense(bruno, g, { memberId: mBruno, uid: 'bruno' }, avant));
+    const [op] = await lireOps(alice, g);
+    expect(op).toMatchObject({ deleted: true, deletedBy: mBruno, rev: 2, amountCents: 25000 });
+    expect((await historique(alice, g, id)).map((h) => h.action).sort()).toEqual(['create', 'delete']);
+  });
+
+  it('refus : opération invalide (montant, date, type), auteur usurpé, non-membre, téléphone non identifié', async () => {
+    const { alice, g, mAlice, mBruno } = await groupeAvecBruno();
+    const auteur = { memberId: mAlice, uid: 'alice' };
+    await assertFails(creerDepense(alice, g, auteur, nouvelIdOperation(alice, g), donnees(mAlice, mBruno, { amountCents: 10_000_001 })));
+    await assertFails(creerDepense(alice, g, auteur, nouvelIdOperation(alice, g), donnees(mAlice, mBruno, { amountCents: -1 })));
+    await assertFails(creerDepense(alice, g, auteur, nouvelIdOperation(alice, g), donnees(mAlice, mBruno, { date: '10/07/2026' })));
+    await assertFails(creerDepense(alice, g, auteur, nouvelIdOperation(alice, g), donnees(mAlice, mBruno, { label: 'x'.repeat(121) })));
+    // Se faire passer pour Bruno.
+    await assertFails(creerDepense(alice, g, { memberId: mBruno, uid: 'alice' }, nouvelIdOperation(alice, g), donnees(mAlice, mBruno)));
+    // Un étranger n'écrit rien ; un téléphone rejoint mais sans nom non plus.
+    const etranger = tel('etranger');
+    await assertFails(creerDepense(etranger, g, auteur, nouvelIdOperation(etranger, g), donnees(mAlice, mBruno)));
+    const { inviteCode } = (await getDoc(doc(alice, 'groups', g))).data() as { inviteCode: string };
+    const sansNom = tel('sansnom');
+    await rejoindre(sansNom, 'sansnom', inviteCode);
+    await assertFails(creerDepense(sansNom, g, { memberId: mAlice, uid: 'sansnom' }, nouvelIdOperation(sansNom, g), donnees(mAlice, mBruno)));
+    expect(await lireOps(alice, g)).toHaveLength(0);
+  });
+
+  it('groupe clos : création, modification et suppression refusées', async () => {
+    const { alice, g, mAlice, mBruno } = await groupeAvecBruno();
+    const auteur = { memberId: mAlice, uid: 'alice' };
+    await assertSucceeds(creerDepense(alice, g, auteur, nouvelIdOperation(alice, g), donnees(mAlice, mBruno)));
+    const avant = (await lireOps(alice, g))[0]!;
+    await admin((db) => updateDoc(doc(db, 'groups', g), { status: 'clos' }));
+    await assertFails(creerDepense(alice, g, auteur, nouvelIdOperation(alice, g), donnees(mAlice, mBruno)));
+    await assertFails(modifierDepense(alice, g, auteur, avant, donnees(mAlice, mBruno, { amountCents: 1, payers: [{ who: mAlice, amountCents: 1 }] })));
+    await assertFails(supprimerDepense(alice, g, auteur, avant));
+    expect((await lireOps(alice, g))[0]).toMatchObject({ rev: 1, deleted: false, amountCents: 25000 });
+  });
+
+  it('un non-membre ne lit aucune opération', async () => {
+    const { alice, g, mAlice, mBruno } = await groupeAvecBruno();
+    await creerDepense(alice, g, { memberId: mAlice, uid: 'alice' }, nouvelIdOperation(alice, g), donnees(mAlice, mBruno));
+    await assertFails(getDocs(collection(tel('etranger'), 'groups', g, 'operations')));
   });
 });
