@@ -198,3 +198,15 @@ li.transfert .ligne-depense { border-left: 3px dashed var(--accent); background:
 .confirmation { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.25rem; }
 .confirmation .actions-ligne { justify-content: flex-start; }
 @media (prefers-color-scheme: dark) { .montant.entree { color: #6fd9a8; } .montant.sortie, .caisse-montant.negative, .onglet-bas.alerte { color: #ffb4ab; } }
+
+/* Étape 7 : clôture */
+.bandeau-clos { font-weight: 600; border-color: var(--warn); }
+.assistant { gap: 0.9rem; }
+.choix-reste { display: flex; flex-direction: column; gap: 0.5rem; }
+.carte.choix { display: flex; flex-direction: column; gap: 0.25rem; cursor: pointer; }
+.carte.choix.choisi { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
+.carte.choix .choix-ligne { display: flex; align-items: center; gap: 0.6rem; }
+.carte.choix input[type='radio'] { width: 1.3rem; min-height: 1.3rem; height: 1.3rem; flex: none; accent-color: var(--accent); }
+.apercu-cloture { display: flex; flex-direction: column; gap: 0.5rem; }
+.liste-simple { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+.liste-virements li.fait .virement-texte { text-decoration: line-through; color: var(--discret); }

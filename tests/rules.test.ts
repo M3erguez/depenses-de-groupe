@@ -64,6 +64,8 @@ import { changerPorteur, creerDepense, modifierDepense, nouvelIdOperation, suppr
 import { donneesReglement } from '../src/data/cagnotte';
 import { marquerVuServeur, restaurer, restaurerFamille, revenirAVersion } from '../src/data/versions';
 import { detecterConflits, type EntreeHistorique } from '../src/data/historique';
+import { apercuCloture, cocherVirement, ecrireLots, nbEcritures, preparerCloture, preparerReouverture, type Virement } from '../src/data/cloture';
+import type { CalcInput, MemberInput, OperationInput } from '../src/calc';
 
 let env: RulesTestEnvironment;
 
@@ -961,5 +963,183 @@ describe('étape 6 : cagnotte et transferts', () => {
     // Groupe clos : refusé à un membre (seul l'organisateur garde la main sur le groupe, pour le rouvrir).
     await admin((db) => updateDoc(doc(db, 'groups', g), { status: 'clos' }));
     await assertFails(changerPorteur(bruno, g, { memberId: mBruno, uid: 'bruno' }, (await getDoc(doc(bruno, 'groups', g))).data() as never, null));
+  });
+});
+
+describe('étape 7 : clôture, lecture seule et réouverture', () => {
+  const lire = async (db: Firestore, g: string, coll: string) =>
+    (await getDocs(collection(db, 'groups', g, coll))).docs.map((d) => ({ ...d.data(), id: d.id }) as Record<string, unknown> & { id: string });
+  const groupeLu = async (db: Firestore, g: string) => ({ ...(await getDoc(doc(db, 'groups', g))).data()!, id: g }) as { id: string; rev: number; status: string };
+  const entree = async (db: Firestore, g: string): Promise<CalcInput> => ({
+    members: (await lire(db, g, 'members')) as unknown as MemberInput[],
+    families: (await lire(db, g, 'families')) as never,
+    operations: (await lire(db, g, 'operations')) as unknown as OperationInput[],
+  });
+  const verser = (db: Firestore, g: string, auteur: { memberId: string; uid: string }, de: string, montant: number) =>
+    creerDepense(db, g, auteur, nouvelIdOperation(db, g), {
+      type: 'versement', amountCents: montant, date: '2026-07-04', label: '', categoryId: null,
+      payers: [], beneficiaries: [], from: de, to: null, subtype: null,
+    });
+  const depenseDe = (payeur: string, montant: number, pour: string[]): DonneesDepense => ({
+    type: 'depense', amountCents: montant, date: '2026-07-04', label: 'Courses', categoryId: null,
+    payers: [{ who: payeur, amountCents: montant }], beneficiaries: pour.map((memberId) => ({ memberId, weightCenti: 100 })),
+    from: null, to: null, subtype: null,
+  });
+  /** Alice paie 60 € pour elle et Bruno, Bruno verse 40 € à la cagnotte (caisse 40 €, tenue par Alice) : Alice doit 10 € à Bruno. */
+  async function sejour() {
+    const c = await groupeAvecBruno();
+    const parAlice = { memberId: c.mAlice, uid: 'alice' };
+    const parBruno = { memberId: c.mBruno, uid: 'bruno' };
+    await creerDepense(c.alice, c.g, parAlice, nouvelIdOperation(c.alice, c.g), depenseDe(c.mAlice, 6000, [c.mAlice, c.mBruno]));
+    await verser(c.bruno, c.g, parBruno, c.mBruno, 4000);
+    return { ...c, parAlice, parBruno };
+  }
+  /** Lots de clôture (décision « porteur » = Alice) calculés comme l'application. */
+  async function lotsCloture(db: Firestore, g: string, auteur: { memberId: string; uid: string }, mode: 'porteur' | 'parts' | 'report' = 'porteur') {
+    const input = await entree(db, g);
+    const apercu = apercuCloture(input, { mode, potHolderId: auteur.memberId, lastDay: aujourdhui(), idPrefix: `rc${Math.random().toString(36).slice(2, 6)}`, now: 1 });
+    if (apercu.etat !== 'ok') throw new Error(apercu.message);
+    let n = 0;
+    return preparerCloture({ groupe: await groupeLu(db, g), auteur, apercu, mode, note: '', nouvelId: () => `s${++n}`, now: Date.now() });
+  }
+
+  it('l’organisateur clôture : opérations de reste de cagnotte, plan figé, status clos, potDecision et historique `close`', async () => {
+    const { alice, g, mAlice, mBruno, parAlice } = await sejour();
+    const lots = await lotsCloture(alice, g, parAlice);
+    expect(lots).toHaveLength(2);
+    await assertSucceeds(ecrireLots(alice, g, parAlice, lots));
+    const groupe = (await getDoc(doc(alice, 'groups', g))).data()!;
+    expect(groupe).toMatchObject({ status: 'clos', closedBy: mAlice, potDecision: { mode: 'porteur', note: '', decidedBy: mAlice } });
+    expect(groupe.closedAt).toBeTruthy();
+    const ops = (await lire(alice, g, 'operations')).filter((o) => o.subtype === 'reste_cagnotte');
+    expect(ops).toHaveLength(1);
+    expect(ops[0]).toMatchObject({ type: 'sortie', amountCents: 4000, to: mAlice, deleted: false });
+    const virements = await lire(alice, g, 'settlements');
+    expect(virements).toHaveLength(1);
+    // Bruno doit 30 € à Alice pour les courses, mais lui a versé 40 € dans la cagnotte que garde Alice : Alice lui doit 10 €.
+    expect(virements[0]).toMatchObject({ fromMemberId: mAlice, toMemberId: mBruno, amountCents: 1000, done: false, doneAt: null });
+    const hist = (await lire(alice, g, 'history')).filter((h) => h.action === 'close');
+    expect(hist).toHaveLength(1);
+    expect(hist[0]).toMatchObject({ coll: 'groups', targetId: g });
+  });
+
+  it('une clôture dans un SEUL lot (opérations + status clos) est refusée : d’où les deux lots', async () => {
+    const { alice, g, parAlice } = await sejour();
+    const lots = await lotsCloture(alice, g, parAlice);
+    await assertFails(ecrireLots(alice, g, parAlice, [lots.flat()]));
+    expect((await getDoc(doc(alice, 'groups', g))).data()!.status).toBe('ouvert');
+  });
+
+  it('un membre non organisateur ne peut pas clôturer', async () => {
+    const { bruno, g, parBruno, parAlice, alice } = await sejour();
+    const lots = await lotsCloture(alice, g, parAlice);
+    // Le dernier lot (plan figé + status clos) est refusé à Bruno.
+    await assertFails(ecrireLots(bruno, g, parBruno, [lots.at(-1)!]));
+    expect((await getDoc(doc(bruno, 'groups', g))).data()!.status).toBe('ouvert');
+    expect(await lire(bruno, g, 'settlements')).toHaveLength(0);
+    await assertFails(updateDoc(doc(bruno, 'groups', g), { status: 'clos', rev: 99, updatedBy: parBruno.memberId, updatedByUid: 'bruno' }));
+  });
+
+  it('groupe clos : le cochage « fait » (et le décochage) est permis à un membre identifié ; rien d’autre', async () => {
+    const { alice, bruno, g, mAlice, mBruno, parAlice, parBruno } = await sejour();
+    await assertSucceeds(ecrireLots(alice, g, parAlice, await lotsCloture(alice, g, parAlice)));
+    const [v] = await lire(alice, g, 'settlements');
+    // Cochage par Bruno (autre téléphone que l'organisateur).
+    await assertSucceeds(cocherVirement(bruno, g, parBruno, v!.id, true));
+    expect(await lire(bruno, g, 'settlements')).toEqual([expect.objectContaining({ done: true, doneBy: mBruno, doneByUid: 'bruno' })]);
+    // Décochage par Alice.
+    await assertSucceeds(cocherVirement(alice, g, parAlice, v!.id, false));
+    expect((await lire(alice, g, 'settlements'))[0]).toMatchObject({ done: false, doneAt: null, doneBy: mAlice });
+    // Se faire passer pour un autre ou changer le plan : refusé.
+    await assertFails(cocherVirement(bruno, g, { memberId: mAlice, uid: 'bruno' }, v!.id, true));
+    await assertFails(cocherVirement(bruno, g, { memberId: mBruno, uid: 'alice' }, v!.id, true));
+    await assertFails(updateDoc(doc(bruno, 'groups', g, 'settlements', v!.id), { amountCents: 1 }));
+    await assertFails(deleteDoc(doc(bruno, 'groups', g, 'settlements', v!.id)));
+    await assertFails(setDoc(doc(bruno, 'groups', g, 'settlements', 'nouveau'), { fromEntity: 'M:x', toEntity: 'M:y', fromMemberId: 'x', toMemberId: 'y', amountCents: 1, done: false }));
+    // Autres écritures refusées, y compris pour l'organisateur : dépense, versement, porteur, membre, historique de dépense.
+    await assertFails(creerDepense(alice, g, parAlice, nouvelIdOperation(alice, g), depenseDe(mAlice, 100, [mAlice])));
+    await assertFails(verser(bruno, g, parBruno, mBruno, 100));
+    const ops = await lire(alice, g, 'operations');
+    await assertFails(supprimerDepense(alice, g, parAlice, ops.find((o) => o.label === 'Courses') as unknown as Operation));
+    await assertFails(changerPorteur(bruno, g, parBruno, (await groupeLu(bruno, g)) as never, null));
+    await assertFails(ajouterMembre(alice, g, parAlice, { name: 'Zoé', weightCenti: 100, familyId: null, periods: [], removed: false, order: 9 } as never));
+    // Un téléphone sans nom (non identifié) ne coche rien.
+    const inconnu = tel('inconnu');
+    await rejoindre(inconnu, 'inconnu', (await getDoc(doc(alice, 'groups', g))).data()!.inviteCode);
+    await assertFails(cocherVirement(inconnu, g, { memberId: mBruno, uid: 'inconnu' }, v!.id, true));
+  });
+
+  it('un étranger ne coche pas', async () => {
+    const { alice, g, parAlice } = await sejour();
+    await assertSucceeds(ecrireLots(alice, g, parAlice, await lotsCloture(alice, g, parAlice)));
+    const [v] = await lire(alice, g, 'settlements');
+    await assertFails(cocherVirement(tel('etranger'), g, { memberId: 'x', uid: 'etranger' }, v!.id, true));
+  });
+
+  it('réouverture par l’organisateur : « fait » → transfert règlement, plan supprimé, reste de cagnotte supprimé, status ouvert', async () => {
+    const { alice, bruno, g, mAlice, mBruno, parAlice, parBruno } = await sejour();
+    await assertSucceeds(ecrireLots(alice, g, parAlice, await lotsCloture(alice, g, parAlice)));
+    const [v] = await lire(alice, g, 'settlements');
+    await assertSucceeds(cocherVirement(bruno, g, parBruno, v!.id, true));
+    // Un membre ne rouvre pas.
+    const virements = (await lire(alice, g, 'settlements')) as unknown as Virement[];
+    const operations = (await lire(alice, g, 'operations')) as never;
+    const lotsOuv = (db: Firestore, auteur: { memberId: string; uid: string }) =>
+      groupeLu(db, g).then((groupe) =>
+        preparerReouverture({ groupe, auteur, virements, operations, nouvelIdOperation: () => nouvelIdOperation(db, g), now: Date.now(), aujourdhuiStr: aujourdhui() }),
+      );
+    await assertFails(ecrireLots(bruno, g, parBruno, await lotsOuv(bruno, parBruno)));
+    expect((await getDoc(doc(alice, 'groups', g))).data()!.status).toBe('clos');
+    // L'organisateur oui.
+    await assertSucceeds(ecrireLots(alice, g, parAlice, await lotsOuv(alice, parAlice)));
+    const groupe = (await getDoc(doc(alice, 'groups', g))).data()!;
+    expect(groupe).toMatchObject({ status: 'ouvert', potDecision: null, closedAt: null, closedBy: null });
+    expect(await lire(alice, g, 'settlements')).toHaveLength(0);
+    const ops = await lire(alice, g, 'operations');
+    expect(ops.find((o) => o.subtype === 'reglement')).toMatchObject({ type: 'transfert', from: mAlice, to: mBruno, amountCents: 1000, deleted: false });
+    expect(ops.find((o) => o.subtype === 'reste_cagnotte')).toMatchObject({ deleted: true, deletedBy: mAlice });
+    expect((await lire(alice, g, 'history')).filter((h) => h.action === 'reopen')).toHaveLength(1);
+    // Le séjour est de nouveau modifiable par tous.
+    await assertSucceeds(creerDepense(bruno, g, parBruno, nouvelIdOperation(bruno, g), depenseDe(mBruno, 500, [mBruno])));
+  });
+
+  it('20 membres, famille, 19 virements : clôture (20 opérations de reste de cagnotte) puis réouverture, limites de lot et d’appels get respectées', async () => {
+    const { alice, g, mAlice, parAlice } = await groupeAvecBruno().then((c) => ({ ...c, parAlice: { memberId: c.mAlice, uid: 'alice' } }));
+    const ids = Array.from({ length: 18 }, (_, i) => `x${String(i).padStart(2, '0')}`);
+    await admin(async (db) => {
+      for (const [i, id] of ids.entries()) {
+        await setDoc(doc(db, 'groups', g, 'members', id), {
+          name: `Membre ${i}`, weightCenti: 100, familyId: i === 0 ? 'solo' : null, periods: [{ from: '2026-01-01', to: null }], removed: false, order: 10 + i,
+          createdAt: new Date(), createdBy: mAlice, updatedAt: new Date(), updatedBy: mAlice, updatedByUid: 'alice', rev: 1, deleted: false, deletedAt: null, deletedBy: null,
+        });
+      }
+      await setDoc(doc(db, 'groups', g, 'families', 'solo'), {
+        name: 'Solo', referentId: ids[0], createdAt: new Date(), createdBy: mAlice, updatedAt: new Date(), updatedBy: mAlice, updatedByUid: 'alice', rev: 1, deleted: false, deletedAt: null, deletedBy: null,
+      });
+    });
+    const membres = (await lire(alice, g, 'members')) as unknown as MemberInput[];
+    expect(membres).toHaveLength(20);
+    // Alice paie 200 € pour les 20 (10 € chacun) : 19 débiteurs, un créancier, donc 19 virements ; la cagnotte reçoit 100 €.
+    await creerDepense(alice, g, parAlice, nouvelIdOperation(alice, g), {
+      ...depenseDe(mAlice, 20000, membres.map((m) => m.id)),
+    });
+    await verser(alice, g, parAlice, mAlice, 10000);
+    const lots = await lotsCloture(alice, g, parAlice, 'parts');
+    expect(lots).toHaveLength(2);
+    expect(nbEcritures(lots[0]!)).toBe(40); // 20 opérations + 20 entrées d'historique
+    expect(lots[1]!.filter((e) => e.genre === 'document')).toHaveLength(19);
+    await assertSucceeds(ecrireLots(alice, g, parAlice, lots));
+    expect((await lire(alice, g, 'settlements')).length).toBe(19);
+    expect((await lire(alice, g, 'operations')).filter((o) => o.subtype === 'reste_cagnotte')).toHaveLength(20);
+    expect((await getDoc(doc(alice, 'groups', g))).data()!.status).toBe('clos');
+    // Réouverture : 19 suppressions + 20 suppressions douces + groupe, en un lot.
+    const virements = (await lire(alice, g, 'settlements')) as unknown as Virement[];
+    const operations = (await lire(alice, g, 'operations')) as never;
+    const ouv = preparerReouverture({ groupe: await groupeLu(alice, g), auteur: parAlice, virements, operations, nouvelIdOperation: () => nouvelIdOperation(alice, g), now: Date.now(), aujourdhuiStr: aujourdhui() });
+    expect(ouv).toHaveLength(1);
+    await assertSucceeds(ecrireLots(alice, g, parAlice, ouv));
+    expect((await lire(alice, g, 'settlements'))).toHaveLength(0);
+    expect((await lire(alice, g, 'operations')).filter((o) => o.subtype === 'reste_cagnotte' && o.deleted === false)).toHaveLength(0);
+    expect((await getDoc(doc(alice, 'groups', g))).data()!.status).toBe('ouvert');
   });
 });

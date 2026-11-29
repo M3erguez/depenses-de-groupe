@@ -3,6 +3,7 @@ import { useHashLocation } from 'wouter-preact/use-hash-location';
 import { Accueil } from './Accueil';
 import { BandeauMiseAJour } from './BandeauMiseAJour';
 import { Cagnotte, FormCagnotte } from './Cagnotte';
+import { Cloture } from './Cloture';
 import { ChoisirNom } from './ChoisirNom';
 import { Demo } from './Demo';
 import { Groupe } from './Groupe';
@@ -31,6 +32,7 @@ export function App() {
         </Route>
         <Route path="/groupe/:g/historique">{(p) => <Historique key={p.g} params={p as { g: string }} />}</Route>
         <Route path="/groupe/:g/soldes">{(p) => <Soldes key={p.g} params={p as { g: string }} />}</Route>
+        <Route path="/groupe/:g/cloture">{(p) => <Cloture key={p.g} params={p as { g: string }} />}</Route>
         <Route path="/groupe/:g/cagnotte/:type/:id">
           {(p) => <FormCagnotte key={`${p.g}/${p.type}/${p.id}`} params={p as { g: string; type: string; id: string }} />}
         </Route>

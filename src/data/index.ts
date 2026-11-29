@@ -10,3 +10,4 @@ export * from './operations';
 export * from './historique';
 export * from './versions';
 export * from './synchro';
+export * from './cloture';

@@ -965,6 +965,246 @@ try {
     await A.page.getByTestId('alerte-onglet').waitFor();
   });
 
+  // ---------------------------------------------------------------- étape 7 : clôture, lecture seule, réouverture
+  let gC = '';
+  const virementFige = (page, texte) => page.getByTestId('virement-fige').filter({ hasText: texte });
+  const progression = (page) => page.getByTestId('progression-virements');
+  const urlsGroupe = (grp, fin = '') => `${BASE}#/groupe/${grp}${fin}`;
+  const P = await nouveauTelephone();
+
+  await verifier('clôture : A crée « Clôture » ; Bruno (autre téléphone) rejoint ; A ajoute Chloé', async () => {
+    await A.page.goto(BASE);
+    await A.page.getByRole('link', { name: 'Créer un groupe' }).click();
+    await A.page.getByLabel('Nom du séjour').fill('Clôture');
+    await A.page.getByLabel('Votre nom').fill('Alice');
+    await A.page.getByLabel('Choisissez votre code à 4 chiffres').fill('1234');
+    await A.page.getByLabel('Confirmez le code').fill('1234');
+    await A.page.getByRole('button', { name: 'Créer le groupe' }).click();
+    await A.page.getByRole('heading', { name: 'Clôture' }).waitFor();
+    gC = new URL(A.page.url()).hash.split('/')[2];
+    const lienC = await A.page.getByTestId('lien').inputValue();
+    await P.page.goto(lienC);
+    await P.page.getByText('Qui êtes-vous ?').waitFor();
+    await P.page.getByRole('radio', { name: 'Je ne suis pas dans la liste' }).click();
+    await P.page.getByLabel('Votre nom').fill('Bruno');
+    await P.page.getByLabel('Choisissez votre code à 4 chiffres').fill('5678');
+    await P.page.getByLabel('Confirmez le code').fill('5678');
+    await P.page.getByRole('button', { name: 'Valider' }).click();
+    await P.page.getByRole('heading', { name: 'Clôture' }).waitFor();
+    await ouvrirMembres(A.page);
+    await A.page.getByRole('button', { name: 'Ajouter un membre' }).click();
+    await A.page.getByLabel('Nom', { exact: true }).fill('Chloé');
+    await A.page.getByLabel('Part par défaut').fill('1');
+    await A.page.getByRole('button', { name: 'Ajouter', exact: true }).click();
+    await carte(A.page, 'Chloé').waitFor();
+  });
+
+  await verifier('clôture : Alice paie 90 € « Courses » pour les trois, Bruno verse 60 € dans la cagnotte (caisse 60,00 €)', async () => {
+    await onglet(A.page, 'Dépenses');
+    await A.page.getByRole('link', { name: '+ Dépense' }).click();
+    await A.page.getByLabel('Montant (€)').fill('90');
+    await A.page.getByLabel('Libellé (facultatif)').fill('Courses');
+    await A.page.getByRole('button', { name: 'Enregistrer' }).click();
+    await ligneDepense(A.page, 'Courses').waitFor();
+    await onglet(A.page, 'Cagnotte');
+    await A.page.getByRole('link', { name: 'Verser dans la cagnotte', exact: true }).click();
+    await A.page.getByLabel('Versé par').selectOption({ label: 'Bruno' });
+    await A.page.getByLabel('Montant (€)').fill('60');
+    await A.page.getByRole('button', { name: 'Enregistrer' }).click();
+    await ligneMouvement(A.page, 'Versement de Bruno').waitFor();
+    assert.equal(await caisse(A.page), '60,00 €');
+    await ligneDepense(P.page, 'Courses').waitFor();
+  });
+
+  await verifier('le bouton « Clôturer le séjour » est réservé à l’organisateur (Soldes, en bas)', async () => {
+    await onglet(P.page, 'Soldes');
+    await P.page.getByTestId('solde-membre').filter({ hasText: 'Chloé' }).filter({ hasNotText: 'à jour' }).waitFor();
+    assert.equal(await P.page.getByTestId('cloturer').count(), 0);
+    await onglet(A.page, 'Soldes');
+    await A.page.getByTestId('cloturer').waitFor();
+    // Un membre qui ouvre l'adresse de l'assistant ne peut pas clôturer.
+    await P.page.goto(urlsGroupe(gC, '/cloture'));
+    await P.page.getByText('Seul un organisateur peut clôturer le séjour.').waitFor();
+    assert.equal(await P.page.getByTestId('assistant-cloture').count(), 0);
+    await P.page.goto(urlsGroupe(gC));
+  });
+
+  await verifier('hors ligne : Bruno ajoute « Glace » sur son téléphone pendant que le séjour est encore ouvert', async () => {
+    await ligneDepense(P.page, 'Courses').waitFor();
+    await synchro(P.page).getByText('Synchronisé').waitFor({ timeout: 30000 });
+    await P.ctx.setOffline(true);
+    await synchro(P.page).getByText('Hors ligne').waitFor();
+    await P.page.getByRole('link', { name: '+ Dépense' }).click();
+    await P.page.getByLabel('Montant (€)').fill('5');
+    await P.page.getByLabel('Libellé (facultatif)').fill('Glace');
+    await P.page.getByRole('button', { name: 'Enregistrer' }).click();
+    await ligneDepense(P.page, 'Glace').waitFor();
+  });
+
+  await verifier('assistant, étape 1 : récapitulatif des soldes', async () => {
+    await A.page.getByTestId('cloturer').click();
+    const a = A.page.getByTestId('assistant-cloture');
+    await a.getByText('étape 1 sur 3').waitFor();
+    await a.getByTestId('solde-membre').filter({ hasText: 'Alice' }).getByText(/doit recevoir 60,00\s€/).waitFor();
+    await a.getByTestId('solde-membre').filter({ hasText: 'Bruno' }).getByText(/doit recevoir 30,00\s€/).waitFor();
+    await a.getByTestId('solde-membre').filter({ hasText: 'Chloé' }).getByText(/doit 30,00\s€/).waitFor();
+    await a.getByText(/Il reste 60,00\s€ dans la cagnotte/).waitFor();
+    await A.page.screenshot({ path: `${CAPTURES}/36-cloture-etape1.png`, fullPage: true });
+    await a.getByRole('button', { name: 'Continuer' }).click();
+  });
+
+  await verifier('assistant, étape 2 : reste de cagnotte, aperçu pour chaque décision (porteur sans porteur, parts, report)', async () => {
+    const a = A.page.getByTestId('assistant-cloture');
+    await a.getByText('étape 2 sur 3').waitFor();
+    // Aucun porteur désigné : la décision « porteur » est impossible.
+    await a.getByRole('radio', { name: 'Le porteur garde l’argent' }).check();
+    await a.getByTestId('erreur-cloture').getByText(/Aucun porteur/).waitFor();
+    assert.equal(await a.getByRole('button', { name: 'Continuer' }).isDisabled(), true);
+    // Report : une dépense payée par la cagnotte.
+    await a.getByRole('radio', { name: 'Garder pour un prochain séjour' }).check();
+    await a.getByTestId('apercu-reste').getByText(/Report vers le séjour suivant : 60,00\s€/).waitFor();
+    // « Autre » : refusé tant que la caisse n'est pas vide.
+    await a.getByRole('radio', { name: 'Autre : je règle moi-même' }).check();
+    await a.getByTestId('erreur-cloture').getByText(/contient encore 60,00\s€/).waitFor();
+    // Parts : 20 € chacun ; virements Chloé → Alice 40 € et Chloé → Bruno 10 €.
+    await a.getByRole('radio', { name: 'Partager selon les parts' }).check();
+    await A.page.getByLabel('Dernier jour du séjour').waitFor();
+    await a.getByTestId('apercu-reste').nth(2).waitFor();
+    assert.equal(await a.getByTestId('apercu-reste').count(), 3);
+    const restes = (await a.getByTestId('apercu-reste').allTextContents()).map(normaliser).sort();
+    assert.deepEqual(restes, ['Alice reçoit 20,00 € de la cagnotte', 'Bruno reçoit 20,00 € de la cagnotte', 'Chloé reçoit 20,00 € de la cagnotte']);
+    const virements = (await a.getByTestId('apercu-virement').allTextContents()).map(normaliser).sort();
+    assert.deepEqual(virements, ['Chloé → Alice 40,00 €', 'Chloé → Bruno 10,00 €']);
+    await A.page.screenshot({ path: `${CAPTURES}/37-cloture-etape2.png`, fullPage: true });
+    await a.getByRole('button', { name: 'Continuer' }).click();
+  });
+
+  await verifier('assistant, étape 3 : confirmation, puis un seul geste clôture le séjour', async () => {
+    const a = A.page.getByTestId('assistant-cloture');
+    await a.getByText('étape 3 sur 3').waitFor();
+    await a.getByTestId('avertissement-cloture').getByText(/lecture seule/).waitFor();
+    assert.equal(await a.getByTestId('apercu-virement').count(), 2);
+    await A.page.screenshot({ path: `${CAPTURES}/38-cloture-confirmation.png`, fullPage: true });
+    await a.getByTestId('confirmer-cloture').click();
+    await A.page.getByTestId('bandeau-clos').waitFor();
+    assert.match(normaliser(await A.page.getByTestId('bandeau-clos').textContent()), /^Séjour clôturé le \d\d\/\d\d\/\d{4} — lecture seule$/);
+    await attendreServeur('clôture jamais reçue', async () => (await adminFs(`groups/${gC}`)).fields.status.stringValue === 'clos');
+    const groupe = (await adminFs(`groups/${gC}`)).fields;
+    assert.equal(groupe.potDecision.mapValue.fields.mode.stringValue, 'parts');
+    assert.ok(groupe.closedAt.timestampValue && groupe.closedBy.stringValue);
+    const reglements = (await adminFs(`groups/${gC}/settlements`)).documents;
+    assert.equal(reglements.length, 2);
+    assert.ok(reglements.every((d) => d.fields.done.booleanValue === false));
+    const restes = (await opsServeur(gC)).filter((d) => d.fields.subtype?.stringValue === 'reste_cagnotte');
+    assert.equal(restes.length, 3);
+    assert.ok(restes.every((d) => d.fields.type.stringValue === 'sortie' && d.fields.date.stringValue.length === 10));
+    const hist = (await adminFs(`groups/${gC}/history`)).documents.map((d) => d.fields.action.stringValue);
+    assert.equal(hist.filter((h) => h === 'close').length, 1);
+    await progression(A.page).getByText('0 virement sur 2 fait').waitFor();
+    await A.page.screenshot({ path: `${CAPTURES}/39-soldes-clos.png`, fullPage: true });
+  });
+
+  await verifier('écriture hors ligne rejetée après la clôture : « Modification refusée : le groupe est clos »', async () => {
+    await P.ctx.setOffline(false);
+    const alerte = P.page.getByRole('alert').filter({ hasText: 'Modification refusée : le groupe est clos' });
+    await alerte.waitFor({ timeout: 30000 });
+    await P.page.screenshot({ path: `${CAPTURES}/40-refus-groupe-clos.png`, fullPage: true });
+    await ligneDepense(P.page, 'Glace').waitFor({ state: 'detached' });
+    assert.equal((await opsServeur(gC)).some((d) => d.fields.label?.stringValue === 'Glace'), false);
+    await P.page.getByTestId('bandeau-clos').waitFor();
+    await alerte.getByRole('button', { name: 'Fermer' }).click();
+  });
+
+  await verifier('lecture seule : ni ajout, ni modification, ni cagnotte, ni membres (pour l’organisateur comme pour Bruno)', async () => {
+    for (const T of [A, P]) {
+      await onglet(T.page, 'Dépenses');
+      await T.page.getByTestId('bandeau-clos').waitFor();
+      await ligneDepense(T.page, 'Courses').waitFor();
+      assert.equal(await T.page.getByRole('link', { name: '+ Dépense' }).count(), 0);
+      assert.equal(await T.page.getByRole('link', { name: '+ Transfert' }).count(), 0);
+      assert.equal(await ligneDepense(T.page, 'Courses').locator('a').count(), 0, 'la ligne n’est plus un lien');
+      await onglet(T.page, 'Cagnotte');
+      assert.equal(await T.page.getByRole('link', { name: 'Verser dans la cagnotte', exact: true }).count(), 0);
+      assert.equal(await T.page.getByRole('link', { name: 'Sortir de l’argent', exact: true }).count(), 0);
+      assert.equal(await T.page.getByLabel('Cagnotte tenue par').isDisabled(), true);
+      await ouvrirMembres(T.page);
+      assert.equal(await T.page.getByRole('button', { name: 'Ajouter un membre' }).count(), 0);
+      assert.equal(await T.page.getByRole('button', { name: 'Inviter' }).count(), 0);
+      await ouvrirHistorique(T.page);
+      await T.page.getByRole('tab', { name: 'Corbeille' }).click();
+      assert.equal(await T.page.getByRole('button', { name: 'Restaurer' }).count(), 0);
+    }
+    // Un formulaire ouvert par son adresse reste en lecture seule.
+    const idCourses = (await opsServeur(gC)).find((d) => d.fields.label?.stringValue === 'Courses').name.split('/').pop();
+    await A.page.goto(urlsGroupe(gC, `/depense/${idCourses}`));
+    await A.page.getByText('Lecture seule : cette dépense ne peut pas être modifiée.').waitFor();
+    assert.equal(await A.page.getByRole('button', { name: 'Enregistrer' }).count(), 0);
+    assert.equal(await A.page.getByRole('button', { name: 'Supprimer cette dépense' }).count(), 0);
+    await A.page.screenshot({ path: `${CAPTURES}/41-lecture-seule.png`, fullPage: true });
+  });
+
+  await verifier('Bruno (autre téléphone) coche « Fait » (avec confirmation) ; Alice le voit et peut décocher', async () => {
+    await onglet(P.page, 'Soldes');
+    await progression(P.page).getByText('0 virement sur 2 fait').waitFor();
+    assert.equal(await P.page.getByTestId('cloturer').count(), 0);
+    assert.equal(await P.page.getByTestId('rouvrir').count(), 0, 'réouverture réservée à l’organisateur');
+    const v = virementFige(P.page, 'Chloé → Alice 40,00');
+    await v.getByRole('button', { name: 'Fait', exact: true }).click();
+    await v.getByText(/Confirmer : Chloé a bien payé 40,00\s€ à Alice/).waitFor();
+    await P.page.screenshot({ path: `${CAPTURES}/42-confirmer-fait-clos.png` });
+    await v.getByRole('button', { name: 'Oui, c’est fait' }).click();
+    await progression(P.page).getByText('1 virement sur 2 fait').waitFor();
+    await v.getByTestId('fait-par').getByText(/fait par Bruno/).waitFor();
+    await attendreServeur('cochage jamais reçu', async () => (await adminFs(`groups/${gC}/settlements`)).documents.filter((d) => d.fields.done.booleanValue === true).length === 1);
+    const fait = (await adminFs(`groups/${gC}/settlements`)).documents.find((d) => d.fields.done.booleanValue === true);
+    assert.ok(fait.fields.doneAt.timestampValue && fait.fields.doneBy.stringValue && fait.fields.doneByUid.stringValue);
+    // Côté Alice, en direct.
+    await A.page.goto(urlsGroupe(gC, '/soldes'));
+    await progression(A.page).getByText('1 virement sur 2 fait').waitFor();
+    await virementFige(A.page, 'Chloé → Alice 40,00').getByTestId('fait-par').getByText(/fait par Bruno/).waitFor();
+    // Alice décoche (confirmation), puis Bruno recoche.
+    const va = virementFige(A.page, 'Chloé → Alice 40,00');
+    await va.getByRole('button', { name: /annuler/ }).click();
+    await va.getByRole('button', { name: 'Oui, pas encore fait' }).click();
+    await progression(A.page).getByText('0 virement sur 2 fait').waitFor();
+    await progression(P.page).getByText('0 virement sur 2 fait').waitFor();
+    await v.getByRole('button', { name: 'Fait', exact: true }).click();
+    await v.getByRole('button', { name: 'Oui, c’est fait' }).click();
+    await progression(P.page).getByText('1 virement sur 2 fait').waitFor();
+    await progression(A.page).getByText('1 virement sur 2 fait').waitFor();
+    await A.page.screenshot({ path: `${CAPTURES}/43-progression-virements.png`, fullPage: true });
+  });
+
+  await verifier('réouverture : l’organisateur lit les conséquences, confirme ; « fait » devient un règlement, le reste est supprimé', async () => {
+    await A.page.getByTestId('rouvrir').click();
+    await A.page.getByTestId('confirmer-reouverture').getByText(/deviennent des transferts/).waitFor();
+    await A.page.screenshot({ path: `${CAPTURES}/44-confirmer-reouverture.png`, fullPage: true });
+    await A.page.getByRole('button', { name: 'Oui, rouvrir le séjour' }).click();
+    await A.page.getByTestId('bandeau-clos').waitFor({ state: 'detached' });
+    await attendreServeur('réouverture jamais reçue', async () => (await adminFs(`groups/${gC}`)).fields.status.stringValue === 'ouvert');
+    await attendreServeur('plan figé jamais supprimé', async () => ((await adminFs(`groups/${gC}/settlements`)).documents ?? []).length === 0);
+    const ops = await opsServeur(gC);
+    const regl = ops.filter((d) => d.fields.subtype?.stringValue === 'reglement');
+    assert.equal(regl.length, 1);
+    assert.equal(regl[0].fields.type.stringValue, 'transfert');
+    assert.equal(regl[0].fields.amountCents.integerValue, '4000');
+    const restes = ops.filter((d) => d.fields.subtype?.stringValue === 'reste_cagnotte');
+    assert.equal(restes.length, 3);
+    assert.ok(restes.every((d) => d.fields.deleted.booleanValue === true));
+    const g = (await adminFs(`groups/${gC}`)).fields;
+    assert.ok(!g.potDecision || g.potDecision.nullValue === null || g.potDecision.nullValue === undefined);
+    const hist = (await adminFs(`groups/${gC}/history`)).documents.map((d) => d.fields.action.stringValue);
+    assert.equal(hist.filter((h) => h === 'reopen').length, 1);
+    // Le séjour est de nouveau modifiable par Bruno, la caisse (60 €) est revenue, le règlement figure dans les dépenses.
+    await onglet(P.page, 'Dépenses');
+    await P.page.getByRole('link', { name: '+ Dépense' }).waitFor();
+    await ligneTransfert(P.page, 'Chloé règle 40,00 € à Alice').waitFor();
+    await onglet(P.page, 'Cagnotte');
+    assert.equal(await caisse(P.page), '60,00 €');
+    await onglet(A.page, 'Soldes');
+    await A.page.getByTestId('cloturer').waitFor();
+  });
+
   console.log('\nParcours de bout en bout : tout est passé.');
 } catch (e) {
   console.error('\nÉCHEC :', e);

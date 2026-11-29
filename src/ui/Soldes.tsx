@@ -1,20 +1,17 @@
 import { useMemo, useState } from 'preact/hooks';
-import { formatEuros, type Cents, type EntityRef, type PlannedSettlement } from '../calc';
+import { computeBalances, formatEuros, settlementEntities, type EntityRef, type PlannedSettlement } from '../calc';
 import { donneesReglement, planProvisoire } from '../data/cagnotte';
 import { aujourdhui } from '../data/dates';
 import { db } from '../data/firebase';
+import { cocherVirement, ecrireLots, preparerReouverture, texteDecision, texteProgression, texteVirement, type Virement } from '../data/cloture';
+import { enMs } from '../data/historique';
+import { formaterDate } from '../data/dates';
 import { creerDepense, nouvelIdOperation } from '../data/operations';
 import { lancer } from './ecriture';
+import { ListeSoldes } from './ListeSoldes';
 import { PageGroupe, type DonneesGroupe } from './PageGroupe';
 
-/** « doit recevoir 42,86 € » (vert), « doit 15,00 € » (rouge) ou « à jour ». */
-function Solde({ cents }: { cents: Cents }) {
-  if (cents > 0) return <span class="solde recevoir">doit recevoir {formatEuros(cents)}</span>;
-  if (cents < 0) return <span class="solde devoir">doit {formatEuros(-cents)}</span>;
-  return <span class="solde a-jour">à jour</span>;
-}
-
-function ContenuSoldes({ d }: { d: DonneesGroupe }) {
+function ContenuSoldesOuvert({ d }: { d: DonneesGroupe }) {
   const { g, membres, familles, operations, moi, groupe, auteur, peutEcrire } = d;
   const porteurId = groupe?.potHolderId ?? null;
   const resultat = useMemo(
@@ -34,7 +31,6 @@ function ContenuSoldes({ d }: { d: DonneesGroupe }) {
 
   const nom = (id: string) => membres.find((m) => m.id === id)?.name ?? 'membre inconnu';
   const famille = (ref: EntityRef) => (ref.startsWith('F:') ? familles.find((f) => f.id === ref.slice(2)) : undefined);
-  const retire = (id: string) => membres.find((m) => m.id === id)?.removed === true;
 
   return (
     <>
@@ -58,47 +54,7 @@ function ContenuSoldes({ d }: { d: DonneesGroupe }) {
           </a>
         </div>
       )}
-      <ul class="liste" aria-label="Soldes">
-        {entites.map((e) => {
-          const f = e.id.startsWith('F:') ? bilan.families.find((x) => x.familyId === e.id.slice(2)) : undefined;
-          if (f) {
-            return (
-              <li key={e.id}>
-                <details class="carte solde-famille" data-testid="solde-famille">
-                  <summary>
-                    <span class="ligne-membre">
-                      <strong>Famille {f.name}</strong>
-                      <Solde cents={f.balanceCents} />
-                    </span>
-                  </summary>
-                  <ul class="detail-famille">
-                    {f.members.map((m) => (
-                      <li key={m.memberId} class="ligne-membre">
-                        <span>
-                          {nom(m.memberId)}
-                          {m.memberId === moi && <span class="discret"> (moi)</span>}
-                        </span>
-                        <Solde cents={m.balanceCents} />
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              </li>
-            );
-          }
-          const id = e.id.slice(2);
-          if (e.balanceCents === 0 && retire(id)) return null;
-          return (
-            <li key={e.id} class="carte ligne-membre" data-testid="solde-membre">
-              <strong>
-                {nom(id)}
-                {id === moi && <span class="discret"> (moi)</span>}
-              </strong>
-              <Solde cents={e.balanceCents} />
-            </li>
-          );
-        })}
-      </ul>
+      <ListeSoldes bilan={bilan} entites={entites} membres={membres} moi={moi} />
 
       <div class="carte virements">
         <span class="discret">Virements proposés</span>
@@ -154,6 +110,144 @@ function ContenuSoldes({ d }: { d: DonneesGroupe }) {
         )}
         <span class="discret">Plan provisoire, avec le moins de virements possible : il change si les dépenses changent. « Fait » enregistre le virement comme réglé.</span>
       </div>
+      {d.organisateur && peutEcrire && (
+        <a class="bouton secondaire" href={`#/groupe/${g}/cloture`} data-testid="cloturer">
+          Clôturer le séjour
+        </a>
+      )}
+    </>
+  );
+}
+
+/** Séjour clos : soldes, puis virements figés à cocher « fait » (progression), réouverture. */
+function ContenuSoldesClos({ d }: { d: DonneesGroupe }) {
+  const { g, membres, familles, operations, moi, groupe, auteur, virements, peutCocher } = d;
+  const input = { members: membres, families: familles, operations };
+  const bilan = useMemo(() => computeBalances(input), [membres, familles, operations]);
+  const entites = useMemo(() => settlementEntities(input, bilan), [membres, familles, operations, bilan]);
+  const [aConfirmer, setAConfirmer] = useState<string | null>(null);
+  const [reouvrir, setReouvrir] = useState(false);
+  const nom = (id: string) => membres.find((m) => m.id === id)?.name ?? 'membre inconnu';
+  const famille = (ref: EntityRef) => (ref.startsWith('F:') ? familles.find((f) => f.id === ref.slice(2)) : undefined);
+
+  const liste = [...virements].sort((a, b) => (a.fromMemberId + a.toMemberId).localeCompare(b.fromMemberId + b.toMemberId));
+  const faits = liste.filter((v) => v.done).length;
+  const decision = groupe?.potDecision ?? null;
+
+  const cocher = (v: Virement, fait: boolean) => {
+    setAConfirmer(null);
+    if (!db || !auteur) return;
+    lancer(cocherVirement(db, g, auteur, v.id, fait));
+  };
+  const rouvrir = () => {
+    setReouvrir(false);
+    if (!db || !auteur || !groupe) return;
+    lancer(
+      ecrireLots(
+        db,
+        g,
+        auteur,
+        preparerReouverture({
+          groupe: { ...groupe, id: g },
+          auteur,
+          virements,
+          operations,
+          nouvelIdOperation: () => nouvelIdOperation(db!, g),
+          now: Date.now(),
+          aujourdhuiStr: aujourdhui(),
+        }),
+      ),
+    );
+  };
+
+  return (
+    <>
+      {decision && (
+        <p class="discret" data-testid="decision-reste">
+          {texteDecision(decision.mode, groupe?.potHolderId ? nom(groupe.potHolderId) : null)}
+          {decision.note ? ` : ${decision.note}` : ''}.
+        </p>
+      )}
+      <ListeSoldes bilan={bilan} entites={entites} membres={membres} moi={moi} />
+      <div class="carte virements">
+        <span class="discret">Virements à faire</span>
+        {liste.length === 0 ? (
+          <p class="a-jour-texte">Tout le monde est à jour.</p>
+        ) : (
+          <>
+            <strong data-testid="progression-virements" role="status">
+              {texteProgression(faits, liste.length)}
+            </strong>
+            <ul class="liste-virements">
+              {liste.map((v) => {
+                const fam = famille(v.fromEntity) ?? famille(v.toEntity);
+                const msFait = enMs(v.doneAt);
+                return (
+                  <li key={v.id} data-testid="virement-fige" class={v.done ? 'fait' : undefined}>
+                    <span class="virement-texte">{texteVirement(v, nom)}</span>
+                    {fam && <span class="discret"> famille {fam.name}</span>}
+                    {v.done && (
+                      <span class="discret" data-testid="fait-par">
+                        {' '}
+                        ✓ fait{v.doneBy ? ` par ${nom(v.doneBy)}` : ''}
+                        {msFait !== null ? ` le ${formaterDate(aujourdhui(new Date(msFait)))}` : ''}
+                      </span>
+                    )}
+                    {peutCocher && aConfirmer !== v.id && (
+                      <div>
+                        <button type="button" class={`puce bouton-fait ${v.done ? 'choisie' : ''}`} onClick={() => setAConfirmer(v.id)}>
+                          {v.done ? 'Fait ✓ (annuler)' : 'Fait'}
+                        </button>
+                      </div>
+                    )}
+                    {peutCocher && aConfirmer === v.id && (
+                      <div class="confirmation" role="group" aria-label="Confirmer le virement">
+                        <span class="discret">
+                          {v.done
+                            ? `Annuler : ce virement n’est pas encore fait ?`
+                            : `Confirmer : ${nom(v.fromMemberId)} a bien payé ${formatEuros(v.amountCents)} à ${nom(v.toMemberId)} ?`}
+                        </span>
+                        <div class="actions-ligne">
+                          <button type="button" class="bouton petit" onClick={() => cocher(v, !v.done)}>
+                            {v.done ? 'Oui, pas encore fait' : 'Oui, c’est fait'}
+                          </button>
+                          <button type="button" class="lien-bouton" onClick={() => setAConfirmer(null)}>
+                            Annuler
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
+        <span class="discret">Plan figé à la clôture : il ne change plus. Chacun peut cocher « fait » une fois le virement effectué.</span>
+      </div>
+      {d.organisateur && !reouvrir && (
+        <button type="button" class="lien-bouton" onClick={() => setReouvrir(true)} data-testid="rouvrir">
+          Rouvrir le séjour
+        </button>
+      )}
+      {d.organisateur && reouvrir && (
+        <div class="carte confirmation" role="group" aria-label="Rouvrir le séjour" data-testid="confirmer-reouverture">
+          <strong>Rouvrir le séjour ?</strong>
+          <span class="discret">
+            Les dépenses, transferts, membres et la cagnotte redeviennent modifiables par tous. Les virements déjà cochés « fait » ({faits}) deviennent des transferts
+            « règlement » ; les autres virements figés sont supprimés (un nouveau plan sera proposé). Les opérations de reste de cagnotte créées à la clôture sont
+            supprimées (retrouvables dans la corbeille de l’historique).
+          </span>
+          <div class="actions-ligne">
+            <button type="button" class="bouton petit" onClick={rouvrir}>
+              Oui, rouvrir le séjour
+            </button>
+            <button type="button" class="lien-bouton" onClick={() => setReouvrir(false)}>
+              Annuler
+            </button>
+          </div>
+        </div>
+      )}
     </>
   );
 }
@@ -162,7 +256,7 @@ function ContenuSoldes({ d }: { d: DonneesGroupe }) {
 export function Soldes({ params }: { params: { g: string } }) {
   return (
     <PageGroupe g={params.g} onglet="soldes">
-      {(d) => <ContenuSoldes d={d} />}
+      {(d) => (d.clos ? <ContenuSoldesClos d={d} /> : <ContenuSoldesOuvert d={d} />)}
     </PageGroupe>
   );
 }

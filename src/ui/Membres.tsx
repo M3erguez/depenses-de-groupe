@@ -140,7 +140,7 @@ function ContenuMembres({ d, inviter }: { d: DonneesGroupe; inviter: boolean }) 
             Ajouter un membre
           </button>
         )}
-        {gd && !invitation && (
+        {gd && !invitation && peutEcrire && (
           <button class="bouton secondaire" type="button" onClick={() => setInvitation(true)}>
             Inviter
           </button>
