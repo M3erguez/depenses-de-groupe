@@ -299,6 +299,20 @@ describe('B4 : famille', () => {
   });
 });
 
+describe('référent hors de sa famille (modifications concurrentes)', () => {
+  it('les virements de la famille passent par un de ses membres, pas par le référent sorti', () => {
+    const input: CalcInput = {
+      ...B4.input,
+      // Chloé est indiquée comme référente de Martin mais n'en fait plus partie.
+      families: [{ id: 'martin', name: 'Martin', referentId: 'chloe' }],
+    };
+    const r = computeBalances(input);
+    const ents = settlementEntities(input, r);
+    expect(ents.find((e) => e.id === 'F:martin')!.memberId).not.toBe('chloe');
+    expect(planSettlements(ents).every((t) => t.fromMemberId !== t.toMemberId)).toBe(true);
+  });
+});
+
 describe('B5 : prêt et remboursement', () => {
   const pret: OperationInput = {
     id: 'p',

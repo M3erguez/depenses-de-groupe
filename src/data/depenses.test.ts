@@ -104,6 +104,16 @@ describe('changement de date', () => {
     expect(e.selectionManuelle).toBe(false);
   });
 
+  it('« Tous les présents » puis changement de date : les parts saisies sont conservées', () => {
+    let e = etatNouvelleDepense(arrive, 'A', '2026-07-06');
+    e = changerPart(e, 'A', '0,5');
+    e = selectionnerPresents(e, arrive);
+    const e2 = changerDate(e, arrive, '2026-07-01');
+    expect(coches(e2)).toEqual(['A']);
+    expect(e2.benefs.find((l) => l.memberId === 'A')!.part).toBe('0,5');
+    expect(apercu({ ...changerDate(e2, arrive, '2026-07-06'), montant: '15' }, 'x')).toEqual({ A: 500, B: 1000 });
+  });
+
   it('date invalide en cours de saisie : pas de recalcul', () => {
     const e = etatNouvelleDepense(arrive, 'A', '2026-07-06');
     const e2 = changerDate(e, arrive, '');
@@ -125,6 +135,18 @@ describe('raccourcis', () => {
   });
   it('groupe réutilisable : ignore les membres qui ne sont pas proposés', () => {
     expect(coches(selectionnerMembres(e0, ['B', 'inconnu']))).toEqual(['B']);
+  });
+  it('raccourci = remplacement, puis cocher / décocher à la main sans remise à zéro ni recochage par date', () => {
+    let e = selectionnerMembres(e0, idsFamille('F', tous, e0));
+    expect(coches(e)).toEqual(['A', 'B', 'E']);
+    e = basculerBenef(e, 'C', true);
+    expect(coches(e)).toEqual(['A', 'B', 'C', 'E']);
+    e = basculerBenef(e, 'B', false);
+    expect(coches(e)).toEqual(['A', 'C', 'E']);
+    e = changerDate(e, tous, '2026-07-11');
+    expect(coches(e)).toEqual(['A', 'C', 'E']);
+    // un second raccourci remplace de nouveau la sélection
+    expect(coches(selectionnerMembres(e, ['B']))).toEqual(['B']);
   });
   it('personne puis un seul bénéficiaire', () => {
     const e = basculerBenef(selectionnerMembres(e0, []), 'C', true);

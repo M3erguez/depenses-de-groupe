@@ -100,9 +100,19 @@ export function membresProposes(membres: readonly MemberInput[], deja: readonly 
   return membres.filter((m) => (!m.removed && !m.deleted) || dejaSet.has(m.id)).sort(parMembre);
 }
 
-function lignesPourDate(propose: readonly MemberInput[], membres: readonly MemberInput[], date: DateStr): LigneBenef[] {
+/**
+ * Lignes « Pour qui » cochées selon la présence à `date`. Les parts déjà saisies (`avant`) sont
+ * conservées : seul le cochage suit la date.
+ */
+function lignesPourDate(
+  propose: readonly MemberInput[],
+  membres: readonly MemberInput[],
+  date: DateStr,
+  avant: readonly LigneBenef[] = [],
+): LigneBenef[] {
   const coches = new Set(defaultBeneficiaries(membres, date).beneficiaries.map((b) => b.memberId));
-  return propose.map((m) => ({ memberId: m.id, coche: coches.has(m.id), part: partVersTexte(m.weightCenti) }));
+  const parts = new Map(avant.map((l) => [l.memberId, l.part]));
+  return propose.map((m) => ({ memberId: m.id, coche: coches.has(m.id), part: parts.get(m.id) ?? partVersTexte(m.weightCenti) }));
 }
 
 /** État d'une nouvelle dépense : date du jour, payeur = membre du téléphone, présents cochés. */
@@ -144,7 +154,7 @@ export function etatDepuisOperation(op: OperationData, membres: readonly MemberI
 export function changerDate(etat: EtatDepense, membres: readonly MemberInput[], date: DateStr): EtatDepense {
   if (etat.selectionManuelle || !isValidDate(date)) return { ...etat, date };
   const propose = membresProposes(membres);
-  return { ...etat, date, benefs: lignesPourDate(propose, membres, date) };
+  return { ...etat, date, benefs: lignesPourDate(propose, membres, date, etat.benefs) };
 }
 
 function majBenef(etat: EtatDepense, id: Id, f: (l: LigneBenef) => LigneBenef): EtatDepense {

@@ -69,6 +69,14 @@ export function Inviter({ nom, code, fermer }: { nom: string; code: string; ferm
   );
 }
 
+/**
+ * Premiers instantanés arrivés, y compris le téléphone : sans lui, `moi` est inconnu et une
+ * nouvelle dépense prendrait pour payeur le premier membre de la liste au lieu de ce téléphone.
+ */
+export function donneesChargees(l: { groupe: unknown; telephone: unknown; membres: unknown; familles: unknown; operations: unknown }): boolean {
+  return !!l.groupe && l.telephone !== undefined && l.membres !== undefined && l.operations !== undefined && l.familles !== undefined;
+}
+
 function useDonneesGroupe(g: string): { donnees: DonneesGroupe; refuse: boolean; sansNom: boolean } {
   const u = uid.value;
   const groupe = useDocument<GroupDoc>(`groups/${g}`);
@@ -90,7 +98,13 @@ function useDonneesGroupe(g: string): { donnees: DonneesGroupe; refuse: boolean;
     familles: (familles.data ?? []).filter((f) => !f.deleted),
     presets: (presets.data ?? []).filter((p) => !p.deleted),
     operations: operations.data ?? [],
-    charge: !!gd && membres.data !== undefined && operations.data !== undefined && familles.data !== undefined,
+    charge: donneesChargees({
+      groupe: gd,
+      telephone: telephone.data,
+      membres: membres.data,
+      familles: familles.data,
+      operations: operations.data,
+    }),
   };
   return {
     donnees,

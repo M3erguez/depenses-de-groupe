@@ -236,7 +236,9 @@ export function settlementEntities(input: CalcInput, result: BalancesResult): Se
   const out: SettlementEntity[] = [];
   for (const f of result.families) {
     if (f.members.length === 0) continue;
-    const memberId = known.has(f.referentId) ? f.referentId : f.members[0]!.memberId;
+    // Le référent doit faire partie de la famille (sinon, après des modifications concurrentes,
+    // les virements de la famille iraient à quelqu'un d'extérieur) ; à défaut, le premier membre.
+    const memberId = f.members.some((m) => m.memberId === f.referentId) ? f.referentId : f.members[0]!.memberId;
     out.push({ id: `F:${f.familyId}`, memberId, balanceCents: f.balanceCents });
   }
   for (const m of [...known.values()].sort(byOrder)) {
