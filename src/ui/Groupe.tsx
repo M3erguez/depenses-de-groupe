@@ -25,6 +25,11 @@ function ListeDepenses({ d }: { d: DonneesGroupe }) {
           <strong data-testid="total-montant">{formatEuros(total)}</strong>
         </div>
       )}
+      {peutEcrire && (
+        <a class="bouton" href={`#/groupe/${g}/depense/nouvelle`}>
+          + Dépense
+        </a>
+      )}
       {incoherentes.size > 0 && (
         <p class="erreur" role="status">
           {incoherentes.size} dépense{incoherentes.size > 1 ? 's' : ''} à corriger : {incoherentes.size > 1 ? 'elles sont ignorées' : 'elle est ignorée'} dans les soldes.
@@ -71,19 +76,14 @@ function ListeDepenses({ d }: { d: DonneesGroupe }) {
           })}
         </ul>
       ))}
-      {peutEcrire && (
-        <a class="bouton bouton-flottant" href={`#/groupe/${g}/depense/nouvelle`}>
-          + Dépense
-        </a>
-      )}
     </>
   );
 }
 
-/** `#/groupe/:g` (et `#/groupe/:g/inviter`) : onglet Dépenses. */
-export function Groupe({ params, inviter = false }: { params: { g: string }; inviter?: boolean }) {
+/** `#/groupe/:g` : onglet Dépenses. */
+export function Groupe({ params }: { params: { g: string } }) {
   return (
-    <PageGroupe g={params.g} onglet="depenses" inviter={inviter}>
+    <PageGroupe g={params.g} onglet="depenses">
       {(d) => <ListeDepenses d={d} />}
     </PageGroupe>
   );

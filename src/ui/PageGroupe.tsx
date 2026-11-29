@@ -189,8 +189,6 @@ export function IndicateurSynchro({ enAttente, cache }: Synchro) {
 interface Props {
   g: string;
   onglet: Onglet;
-  /** Affiche la fenêtre d'invitation dès l'ouverture (après la création du groupe). */
-  inviter?: boolean;
   /** Masque la barre d'onglets (formulaires). */
   sansBarre?: boolean;
   children: (d: DonneesGroupe) => ComponentChildren;
@@ -200,10 +198,9 @@ interface Props {
  * Écran d'un groupe : titre, erreurs d'écriture, contenu de l'onglet et barre d'onglets en bas
  * (mobile d'abord). Gère aussi l'accès refusé et la redirection vers le choix du nom.
  */
-export function PageGroupe({ g, onglet, inviter = false, sansBarre = false, children }: Props) {
+export function PageGroupe({ g, onglet, sansBarre = false, children }: Props) {
   const [, naviguer] = useLocation();
   const { donnees, refuse, sansNom, synchro } = useDonneesGroupe(g);
-  const [ouvert, setOuvert] = useState(inviter);
 
   useEffect(() => {
     if (sansNom) naviguer(`/groupe/${g}/nom`, { replace: true });
@@ -236,11 +233,6 @@ export function PageGroupe({ g, onglet, inviter = false, sansBarre = false, chil
         <a class="retour" href="#/">‹ Mes groupes</a>
         <div class="entete-groupe">
           <h1>{gd?.name ?? '…'}</h1>
-          {gd && !ouvert && (
-            <button class="lien-bouton" type="button" onClick={() => setOuvert(true)}>
-              Inviter
-            </button>
-          )}
         </div>
         <div class="etat-groupe">
           <IndicateurSynchro {...synchro} />
@@ -250,7 +242,6 @@ export function PageGroupe({ g, onglet, inviter = false, sansBarre = false, chil
             </span>
           )}
         </div>
-        {gd && ouvert && <Inviter nom={gd.name} code={gd.inviteCode} fermer={() => setOuvert(false)} />}
         {gd && gd.status !== 'ouvert' && <p class="info">Groupe clos : lecture seule.</p>}
         {erreurEcriture.value && (
           <p class="erreur" role="alert">

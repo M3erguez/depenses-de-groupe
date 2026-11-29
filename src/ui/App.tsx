@@ -22,7 +22,7 @@ export function App() {
         <Route path="/rejoindre" component={SaisirCode} />
         <Route path="/rejoindre/:code">{(p) => <RejoindreLien key={p.code} params={p as { code: string }} />}</Route>
         <Route path="/groupe/:g/nom">{(p) => <ChoisirNom key={p.g} params={p as { g: string }} />}</Route>
-        <Route path="/groupe/:g/inviter">{(p) => <Groupe key={p.g} params={p as { g: string }} inviter />}</Route>
+        <Route path="/groupe/:g/inviter">{(p) => <Membres key={p.g} params={p as { g: string }} inviter />}</Route>
         <Route path="/groupe/:g/membres">{(p) => <Membres key={p.g} params={p as { g: string }} />}</Route>
         <Route path="/groupe/:g/historique/:coll/:id">
           {(p) => <HistoriqueElement key={`${p.g}/${p.coll}/${p.id}`} params={p as { g: string; coll: string; id: string }} />}

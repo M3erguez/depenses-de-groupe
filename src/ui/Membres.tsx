@@ -6,7 +6,7 @@ import { lancer } from './ecriture';
 import { FormMembre } from './FormMembre';
 import { FormFamille, FormPreset, ListeFamilles, ListePresets } from './Familles';
 import { libellePart } from './outils';
-import { PageGroupe, type DonneesGroupe } from './PageGroupe';
+import { Inviter, PageGroupe, type DonneesGroupe } from './PageGroupe';
 
 type Onglet = 'membres' | 'familles' | 'groupes';
 /** `undefined` : liste ; `null` : nouvel élément ; sinon identifiant de l'élément modifié. */
@@ -74,21 +74,25 @@ function CarteMembre({
   );
 }
 
-/** `#/groupe/:g/membres` : membres, familles et groupes réutilisables. */
-export function Membres({ params }: { params: { g: string } }) {
+/**
+ * `#/groupe/:g/membres` : membres, familles et groupes réutilisables, et « Inviter ».
+ * `#/groupe/:g/inviter` (après la création du groupe) : même écran, fenêtre d'invitation ouverte.
+ */
+export function Membres({ params, inviter = false }: { params: { g: string }; inviter?: boolean }) {
   return (
     <PageGroupe g={params.g} onglet="membres">
-      {(d) => <ContenuMembres d={d} />}
+      {(d) => <ContenuMembres d={d} inviter={inviter} />}
     </PageGroupe>
   );
 }
 
-function ContenuMembres({ d }: { d: DonneesGroupe }) {
+function ContenuMembres({ d, inviter }: { d: DonneesGroupe; inviter: boolean }) {
   const { g, groupe: gd, moi, auteur, peutEcrire, membres: tous, familles: listeFamilles, presets: listePresets } = d;
 
   const [onglet, setOnglet] = useState<Onglet>('membres');
   const [edition, setEdition] = useState<Edition>(undefined);
   const [confirmer, setConfirmer] = useState<string | null>(null);
+  const [invitation, setInvitation] = useState(inviter);
 
   const actifs = tous.filter((m) => !m.removed);
   const retires = tous.filter((m) => m.removed);
@@ -130,9 +134,15 @@ function ContenuMembres({ d }: { d: DonneesGroupe }) {
   } else {
     contenu = (
       <>
+        {gd && invitation && <Inviter nom={gd.name} code={gd.inviteCode} fermer={() => setInvitation(false)} />}
         {peutEcrire && (
           <button class="bouton" type="button" onClick={() => setEdition({ id: null })}>
             Ajouter un membre
+          </button>
+        )}
+        {gd && !invitation && (
+          <button class="bouton secondaire" type="button" onClick={() => setInvitation(true)}>
+            Inviter
           </button>
         )}
         <ul class="liste" aria-label="Membres">

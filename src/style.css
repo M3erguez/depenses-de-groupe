@@ -111,7 +111,6 @@ select { font: inherit; font-size: 1rem; padding: 0.75rem 0.85rem; border: 1px s
 .barre-onglets { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; gap: 0.25rem; padding: 0.35rem 0.5rem calc(0.35rem + env(safe-area-inset-bottom)); background: var(--carte); border-top: 1px solid var(--bord); overflow-x: auto; }
 .onglet-bas { flex: 1 0 auto; min-width: 5rem; min-height: 48px; display: flex; align-items: center; justify-content: center; border-radius: 10px; color: var(--discret); text-decoration: none; font-weight: 600; padding: 0 0.75rem; }
 .onglet-bas[aria-current='page'] { background: var(--accent); color: #fff; }
-.bouton-flottant { position: sticky; bottom: calc(4.75rem + env(safe-area-inset-bottom)); align-self: stretch; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); }
 .total-sejour { display: flex; justify-content: space-between; align-items: baseline; }
 .total-sejour strong { font-size: 1.4rem; font-variant-numeric: tabular-nums; }
 .jour { list-style: none; margin: 0; display: flex; flex-direction: column; padding: 0.5rem 0.25rem; }

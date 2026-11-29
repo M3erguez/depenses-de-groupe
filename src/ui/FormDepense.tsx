@@ -96,28 +96,6 @@ function Formulaire({ d, existante }: { d: DonneesGroupe; existante: Operation |
         Date
         <input type="date" name="date" value={etat.date} onInput={(e) => maj((s) => changerDate(s, membres, e.currentTarget.value))} />
       </label>
-      <label>
-        Libellé (facultatif)
-        <input
-          name="libelle"
-          value={etat.libelle}
-          maxLength={120}
-          autocomplete="off"
-          onInput={(e) => maj((s) => ({ ...s, libelle: e.currentTarget.value }))}
-        />
-      </label>
-      <label>
-        Catégorie (facultatif)
-        <select name="categorie" value={etat.categoryId ?? ''} onChange={(e) => maj((s) => ({ ...s, categoryId: e.currentTarget.value || null }))}>
-          <option value="">Aucune</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.emoji} {c.name}
-            </option>
-          ))}
-        </select>
-      </label>
-
       <fieldset class="choix-membres">
         <legend>Payé par</legend>
         {etat.payeurs.map((p, i) => (
@@ -226,6 +204,28 @@ function Formulaire({ d, existante }: { d: DonneesGroupe; existante: Operation |
           </div>
         ))}
       </fieldset>
+
+      <label>
+        Libellé (facultatif)
+        <input
+          name="libelle"
+          value={etat.libelle}
+          maxLength={120}
+          autocomplete="off"
+          onInput={(e) => maj((s) => ({ ...s, libelle: e.currentTarget.value }))}
+        />
+      </label>
+      <label>
+        Catégorie (facultatif)
+        <select name="categorie" value={etat.categoryId ?? ''} onChange={(e) => maj((s) => ({ ...s, categoryId: e.currentTarget.value || null }))}>
+          <option value="">Aucune</option>
+          {categories.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.emoji} {c.name}
+            </option>
+          ))}
+        </select>
+      </label>
 
       {erreurs.length > 0 && (
         <div class="erreur" role="alert">

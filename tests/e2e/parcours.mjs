@@ -276,6 +276,34 @@ try {
     await A.page.getByRole('link', { name: 'Dépenses', exact: true }).click();
   });
 
+  await verifier('mise en page : « Inviter » seulement dans Membres ; « + Dépense » entre le total et la liste ; libellé et catégorie en bas du formulaire', async () => {
+    assert.equal(await A.page.getByRole('button', { name: 'Inviter', exact: true }).count(), 0, 'pas d’Inviter sur Dépenses');
+    await A.page.getByRole('link', { name: 'Soldes', exact: true }).click();
+    await A.page.getByText('Tout le monde est à jour.').waitFor();
+    assert.equal(await A.page.getByRole('button', { name: 'Inviter', exact: true }).count(), 0, 'pas d’Inviter sur Soldes');
+    await ouvrirMembres(A.page);
+    await A.page.getByRole('button', { name: 'Inviter', exact: true }).click();
+    await A.page.getByTestId('code').waitFor();
+    await A.page.getByRole('button', { name: 'Fermer' }).click();
+    await A.page.getByRole('link', { name: 'Dépenses', exact: true }).click();
+    await A.page.getByText('Aucune dépense pour l’instant.').waitFor();
+    const y = async (loc) => (await loc.boundingBox()).y;
+    const yTotal = await y(A.page.getByTestId('total-sejour'));
+    const yBouton = await y(A.page.getByRole('link', { name: '+ Dépense' }));
+    const yVide = await y(A.page.getByText('Aucune dépense pour l’instant.'));
+    assert.ok(yTotal < yBouton && yBouton < yVide, '+ Dépense entre le total et la liste');
+    await A.page.getByRole('link', { name: '+ Dépense' }).click();
+    const ordre = await A.page.locator('form.formulaire').evaluate((f) =>
+      [...f.querySelectorAll('label, legend, button[type=submit]')]
+        .map((e) => e.textContent.trim())
+        .filter((t) => /^(Montant|Date|Payé par|Pour qui|Libellé|Catégorie|Enregistrer)/.test(t))
+        .map((t) => t.match(/^(Montant|Date|Payé par|Pour qui|Libellé|Catégorie|Enregistrer)/)[1]),
+    );
+    assert.deepEqual(ordre, ['Montant', 'Date', 'Payé par', 'Pour qui', 'Libellé', 'Catégorie', 'Enregistrer']);
+    await A.page.getByRole('button', { name: 'Annuler' }).click();
+    await A.page.getByText('Aucune dépense pour l’instant.').waitFor();
+  });
+
   await verifier('formulaire : date du jour, payeur = moi, tous cochés, aperçu en direct, contrôle des payeurs', async () => {
     await A.page.getByRole('link', { name: '+ Dépense' }).click();
     const f = A.page;
