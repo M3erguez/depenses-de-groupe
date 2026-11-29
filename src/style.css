@@ -219,3 +219,18 @@ li.transfert .ligne-depense { border-left: 3px dashed var(--accent); background:
 .visionneuse-fermer { position: fixed; top: calc(0.75rem + env(safe-area-inset-top)); right: 0.75rem; }
 .export { display: flex; flex-direction: column; gap: 0.6rem; }
 .export-photos { display: flex; align-items: center; gap: 0.75rem; min-height: 48px; cursor: pointer; }
+
+/* Étape 10 : rôles et réglages du groupe */
+.badge-org { align-self: flex-start; font-size: 0.78rem; font-weight: 600; color: var(--accent); border: 1px solid var(--accent); border-radius: 999px; padding: 0 0.55rem; }
+.reglage { display: flex; flex-direction: column; gap: 0.6rem; }
+.reglage p { margin: 0; }
+.reglage-titre { font-weight: 700; }
+.liste-simple { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.ligne-reglage { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; }
+.ligne-reglage .colonne { display: flex; flex-direction: column; min-width: 0; }
+.ligne-reglage .lien-bouton { flex: none; text-align: right; }
+.ligne-champ { display: flex; gap: 0.5rem; align-items: center; }
+.ligne-champ select { flex: 1 1 auto; min-width: 0; }
+.ligne-champ .bouton { flex: none; }
+.bouton.secondaire.danger { background: var(--carte); color: #b3261e; border-color: #b3261e; }
+@media (prefers-color-scheme: dark) { .bouton.secondaire.danger { color: #ffb4ab; border-color: #ffb4ab; } }

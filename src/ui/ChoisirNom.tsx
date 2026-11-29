@@ -7,6 +7,7 @@ import {
   ajouterMoi,
   ErreurInscription,
   etatCode,
+  messageAjoutImpossible,
   MSG_HORS_LIGNE,
   rattacherAvecCode,
   rattacherNouveauCode,
@@ -27,7 +28,7 @@ export function ChoisirNom({ params }: { params: { g: string } }) {
   const g = params.g;
   const [, naviguer] = useLocation();
   const u = uid.value;
-  const groupe = useDocument<{ name: string }>(`groups/${g}`);
+  const groupe = useDocument<{ name: string; status?: string }>(`groups/${g}`);
   const telephone = useDocument<{ memberId: string | null }>(u ? `groups/${g}/devices/${u}` : null);
   const membres = useRequete<Membre>(u ? `membres-${g}` : null, () =>
     query(collection(db!, 'groups', g, 'members'), orderBy('order')),
@@ -54,7 +55,11 @@ export function ChoisirNom({ params }: { params: { g: string } }) {
     setPin('');
     setPin2('');
     setErreur(null);
-    if (id === NOUVEAU) return setMode('a-creer');
+    if (id === NOUVEAU) {
+      const bloque = messageAjoutImpossible(groupe.data?.status);
+      if (bloque) return setErreur(bloque);
+      return setMode('a-creer');
+    }
     if (!db || !navigator.onLine) return setErreur(MSG_HORS_LIGNE);
     try {
       setMode(await etatCode(db, g, id));

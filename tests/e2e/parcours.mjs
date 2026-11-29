@@ -1537,6 +1537,153 @@ try {
     assert.equal(JSON.parse(octets.toString('utf8')).receipts, undefined);
   });
 
+  // ---------------------------------------------------------------- étape 10 : rôles
+  const R1 = await nouveauTelephone();
+  const R2 = await nouveauTelephone();
+  const R3 = await nouveauTelephone();
+  const R4 = await nouveauTelephone();
+  let gR = '';
+  let lienR = '';
+  const rejoindreNouveau = async (T, url, nom, pin) => {
+    await T.page.goto(url);
+    await T.page.getByText('Qui êtes-vous ?').waitFor();
+    await T.page.getByRole('radio', { name: 'Je ne suis pas dans la liste' }).click();
+    await T.page.getByLabel('Votre nom').fill(nom);
+    await T.page.getByLabel('Choisissez votre code à 4 chiffres').fill(pin);
+    await T.page.getByLabel('Confirmez le code').fill(pin);
+    await T.page.getByRole('button', { name: 'Valider' }).click();
+    await T.page.getByRole('heading', { name: 'Rôles' }).waitFor();
+  };
+  const ouvrirReglages = async (T) => {
+    await T.page.goto(`${BASE}#/groupe/${gR}/membres`);
+    await T.page.getByRole('link', { name: 'Réglages du groupe' }).click();
+    await T.page.getByText('Réglages du groupe', { exact: true }).waitFor();
+  };
+
+  await verifier('R1 crée « Rôles » ; R2 et R3 rejoignent ; badge « Organisateur » sur Rita seulement', async () => {
+    await R1.page.goto(BASE);
+    await R1.page.getByRole('link', { name: 'Créer un groupe' }).click();
+    await R1.page.getByLabel('Nom du séjour').fill('Rôles');
+    await R1.page.getByLabel('Votre nom').fill('Rita');
+    await R1.page.getByLabel('Choisissez votre code à 4 chiffres').fill('1111');
+    await R1.page.getByLabel('Confirmez le code').fill('1111');
+    await R1.page.getByRole('button', { name: 'Créer le groupe' }).click();
+    await R1.page.getByRole('heading', { name: 'Rôles' }).waitFor();
+    lienR = await R1.page.getByTestId('lien').inputValue();
+    gR = new URL(R1.page.url()).hash.split('/')[2];
+    await rejoindreNouveau(R2, lienR, 'Sam', '2222');
+    await rejoindreNouveau(R3, lienR, 'Tom', '3333');
+    await ouvrirMembres(R2.page);
+    await carte(R2.page, 'Rita').getByText('Organisateur', { exact: true }).waitFor();
+    assert.equal(await carte(R2.page, 'Sam').getByText('Organisateur', { exact: true }).count(), 0);
+  });
+
+  await verifier('R1 nomme Sam co-organisateur : badge chez R2, actions d’organisateur chez R2 mais pas chez R3', async () => {
+    await ouvrirReglages(R1);
+    await R1.page.getByLabel('Nouveau co-organisateur').selectOption({ label: 'Sam' });
+    await R1.page.getByRole('button', { name: 'Ajouter', exact: true }).click();
+    await R1.page.getByText('Sam est maintenant organisateur').waitFor();
+    await R1.page.screenshot({ path: `${CAPTURES}/60-reglages.png`, fullPage: true });
+    await ouvrirMembres(R2.page);
+    await carte(R2.page, 'Sam').getByText('Organisateur', { exact: true }).waitFor();
+    await ouvrirReglages(R2);
+    await R2.page.getByRole('button', { name: 'Changer le lien' }).waitFor();
+    await ouvrirReglages(R3);
+    await R3.page.getByRole('button', { name: 'Renommer' }).waitFor();
+    assert.equal(await R3.page.getByRole('button', { name: 'Changer le lien' }).count(), 0);
+    assert.equal(await R3.page.getByRole('button', { name: 'Supprimer le groupe…' }).count(), 0);
+  });
+
+  await verifier('tout membre renomme le séjour (R3), visible chez R1', async () => {
+    await R3.page.getByLabel('Nom du séjour').fill('Rôles 2027');
+    await R3.page.getByRole('button', { name: 'Renommer' }).click();
+    await R1.page.getByRole('heading', { name: 'Rôles 2027' }).waitFor();
+    await R3.page.getByLabel('Nom du séjour').fill('Rôles');
+    await R3.page.getByRole('button', { name: 'Renommer' }).click();
+    await R1.page.getByRole('heading', { name: 'Rôles', exact: true }).waitFor();
+  });
+
+  await verifier('le co-organisateur Sam révoque le téléphone de Tom : Tom perd l’accès', async () => {
+    const ligne = R2.page.getByTestId('telephone').filter({ hasText: 'Tom' });
+    await ligne.getByRole('button', { name: 'Révoquer ce téléphone' }).click();
+    await ligne.getByRole('button', { name: 'Confirmer la révocation' }).click();
+    await ligne.getByText('Accès révoqué').waitFor();
+    await R3.page.getByText('Vous n’avez pas accès à ce groupe').waitFor();
+  });
+
+  await verifier('changement de lien : l’ancien est refusé, le nouveau accepté, Sam garde son accès', async () => {
+    await R1.page.goto(`${BASE}#/groupe/${gR}/reglages`);
+    await R1.page.getByRole('button', { name: 'Changer le lien' }).click();
+    await R1.page.getByRole('button', { name: /Confirmer : l’ancien lien/ }).click();
+    await R1.page.getByText(/Nouveau lien créé/).waitFor();
+    await R4.page.goto(lienR);
+    await R4.page.getByText('Lien d’invitation désactivé').waitFor();
+    await R1.page.goto(`${BASE}#/groupe/${gR}/inviter`);
+    const nouveauLien = await R1.page.getByTestId('lien').inputValue();
+    assert.notEqual(nouveauLien, lienR);
+    await rejoindreNouveau(R4, nouveauLien, 'Uma', '4444');
+    await R2.page.reload();
+    await R2.page.getByRole('heading', { name: 'Rôles' }).waitFor();
+  });
+
+  await verifier('désactiver puis réactiver le lien', async () => {
+    await R1.page.goto(`${BASE}#/groupe/${gR}/reglages`);
+    await R1.page.getByRole('button', { name: 'Désactiver le lien' }).click();
+    await R1.page.getByText('Le lien est désactivé').waitFor();
+    await R1.page.getByRole('button', { name: 'Réactiver le lien' }).click();
+    await R1.page.getByText('Le lien est actif').waitFor();
+  });
+
+  await verifier('retirer Uma révoque son téléphone ; la rétablir le rend', async () => {
+    await ouvrirMembres(R1.page);
+    await carte(R1.page, 'Uma').click();
+    await R1.page.getByRole('button', { name: 'Retirer ce membre' }).click();
+    await R1.page.getByRole('button', { name: 'Confirmer le retrait' }).click();
+    await R4.page.getByText('Vous n’avez pas accès à ce groupe').waitFor();
+    await R1.page.getByText('Membres retirés (1)').click();
+    await R1.page.getByRole('button', { name: 'Rétablir' }).click();
+    await R1.page.getByRole('button', { name: 'Confirmer le rétablissement' }).click();
+    await carte(R1.page, 'Uma').waitFor();
+    await R4.page.reload();
+    await R4.page.getByRole('heading', { name: 'Rôles' }).waitFor();
+  });
+
+  await verifier('séjour clos : « Je ne suis pas dans la liste » affiche un message clair', async () => {
+    const R5 = await nouveauTelephone();
+    await adminFs(`groups/${gR}?updateMask.fieldPaths=status`, { method: 'PATCH', body: JSON.stringify({ fields: { status: { stringValue: 'clos' } } }) });
+    await R5.page.goto(lienR.replace(/rejoindre\/.*/, 'rejoindre/') + (await adminFs(`groups/${gR}`)).fields.inviteCode.stringValue);
+    await R5.page.getByText('Qui êtes-vous ?').waitFor();
+    await R5.page.getByRole('radio', { name: 'Je ne suis pas dans la liste' }).click();
+    await R5.page.getByText('Le séjour est clôturé : impossible d’ajouter un membre').waitFor();
+    await adminFs(`groups/${gR}?updateMask.fieldPaths=status`, { method: 'PATCH', body: JSON.stringify({ fields: { status: { stringValue: 'ouvert' } } }) });
+    await R5.ctx.close();
+  });
+
+  await verifier('Rita transmet son rôle à Sam, puis Sam supprime le groupe (double confirmation)', async () => {
+    await R1.page.goto(`${BASE}#/groupe/${gR}/reglages`);
+    await R1.page.getByLabel('Transmettre mon rôle à').selectOption({ label: 'Sam' });
+    await R1.page.getByRole('button', { name: 'Transmettre', exact: true }).click();
+    await R1.page.getByRole('button', { name: 'Confirmer', exact: true }).click();
+    await R1.page.getByText('Votre rôle a été transmis à Sam').waitFor();
+    await R1.page.getByRole('button', { name: 'Changer le lien' }).waitFor({ state: 'detached' });
+    await ouvrirReglages(R2);
+    await R2.page.getByRole('button', { name: 'Supprimer le groupe…' }).click();
+    const supprimer = R2.page.getByRole('button', { name: 'Supprimer définitivement' });
+    assert.equal(await supprimer.isDisabled(), true);
+    await R2.page.getByLabel('Nom du séjour pour confirmer').fill('Rôle');
+    assert.equal(await supprimer.isDisabled(), true);
+    await R2.page.getByLabel('Nom du séjour pour confirmer').fill('Rôles');
+    await supprimer.click();
+    await R2.page.getByRole('heading', { name: 'Mes groupes' }).waitFor();
+    await R1.page.getByText('Vous n’avez pas accès à ce groupe').waitFor();
+    const r = await fetch(`${FS}/groups/${gR}`, { headers: { Authorization: 'Bearer owner' } });
+    assert.equal(r.status, 404, 'le groupe doit avoir disparu');
+    const sous = await adminFs(`groups/${gR}/members`);
+    assert.ok(!sous.documents?.length, 'plus aucun membre');
+    const inv = (await adminFs(`groups/${gR}/devices`)).documents;
+    assert.ok(!inv?.length, 'plus aucun téléphone');
+  });
+
   console.log('\nParcours de bout en bout : tout est passé.');
 } catch (e) {
   console.error('\nÉCHEC :', e);

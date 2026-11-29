@@ -75,7 +75,7 @@ export function documentsDuGroupe(d: Pick<DonneesGroupe, 'membres' | 'toutesFami
   return [...d.membres, ...d.toutesFamilles, ...d.tousPresets, ...d.operations];
 }
 
-export function Inviter({ nom, code, fermer }: { nom: string; code: string; fermer: () => void }) {
+export function Inviter({ nom, code, desactive = false, fermer }: { nom: string; code: string; desactive?: boolean; fermer: () => void }) {
   const lien = lienPour(code);
   const [message, setMessage] = useState<string | null>(null);
   const partager = async () => {
@@ -85,6 +85,11 @@ export function Inviter({ nom, code, fermer }: { nom: string; code: string; ferm
   };
   return (
     <div class="carte inviter" role="dialog" aria-label="Inviter">
+      {desactive && (
+        <p class="avertissement" role="status">
+          Ce lien est désactivé : il ne fonctionne plus pour l’instant (Réglages du groupe).
+        </p>
+      )}
       <p>Envoyez ce lien aux membres du groupe :</p>
       <input class="lien-invitation" readOnly value={lien} onFocus={(e) => e.currentTarget.select()} data-testid="lien" />
       <button class="bouton" type="button" onClick={partager}>
@@ -125,7 +130,7 @@ interface Synchro {
 function useDonneesGroupe(g: string): { donnees: DonneesGroupe; refuse: boolean; sansNom: boolean; synchro: Synchro } {
   const u = uid.value;
   const groupe = useDocument<GroupDoc>(`groups/${g}`);
-  const telephone = useDocument<{ memberId: string | null; lastSeenAt?: unknown }>(u ? `groups/${g}/devices/${u}` : null);
+  const telephone = useDocument<{ memberId: string | null; revoked?: boolean; lastSeenAt?: unknown }>(u ? `groups/${g}/devices/${u}` : null);
   const membres = useRequete<Membre>(u ? `membres-${g}` : null, () => query(collection(db!, 'groups', g, 'members'), orderBy('order')));
   const familles = useRequete<Famille>(u ? `familles-${g}` : null, () => query(collection(db!, 'groups', g, 'families')));
   const presets = useRequete<Preset>(u ? `presets-${g}` : null, () => query(collection(db!, 'groups', g, 'presets')));
@@ -173,7 +178,8 @@ function useDonneesGroupe(g: string): { donnees: DonneesGroupe; refuse: boolean;
   };
   return {
     donnees,
-    refuse: groupe.refuse || telephone.data === null,
+    // Téléphone révoqué : son propre document le dit tout de suite (les autres écouteurs peuvent tarder à échouer).
+    refuse: groupe.refuse || telephone.data === null || telephone.data?.revoked === true,
     sansNom: !!telephone.data && !telephone.enAttente && telephone.data.memberId == null,
     synchro,
   };

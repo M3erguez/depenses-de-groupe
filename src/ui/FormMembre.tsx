@@ -3,7 +3,8 @@ import { CalcError, endPeriod, normalizePeriods, startPeriod, type Period } from
 import { db } from '../data/firebase';
 import { lirePart } from '../data/codes';
 import { aujourdhui } from '../data/dates';
-import { ajouterMembre, ErreurMembres, messageRefus, modifierMembre, retirerMembre, type Membre } from '../data/membres';
+import { ajouterMembre, ErreurMembres, messageRefus, modifierMembre, type Membre } from '../data/membres';
+import { messageErreurRoles, peutRetirerMembre, retirerMembreEtTelephones } from '../data/roles';
 import type { Auteur } from '../data/write';
 import { lancer } from './ecriture';
 
@@ -37,12 +38,14 @@ interface Props {
   membre: Membre | null;
   ordre: number;
   organisateur: boolean;
+  /** Organisateurs du groupe (un organisateur ne peut pas être retiré sans perdre d'abord son rôle). */
+  organisateurs: string[];
   moi: string | null;
   fermer: () => void;
 }
 
 /** Ajout ou modification d'un membre : nom, part, périodes de présence, retrait. */
-export function FormMembre({ g, auteur, membre, ordre, organisateur, moi, fermer }: Props) {
+export function FormMembre({ g, auteur, membre, ordre, organisateur, organisateurs, moi, fermer }: Props) {
   const nouveau = membre === null;
   const aujourd = aujourdhui();
   const [nom, setNom] = useState(membre?.name ?? '');
@@ -51,6 +54,7 @@ export function FormMembre({ g, auteur, membre, ordre, organisateur, moi, fermer
   const [dateAction, setDateAction] = useState(aujourd);
   const [erreur, setErreur] = useState<string | null>(null);
   const [retrait, setRetrait] = useState(false);
+  const [retraitEnCours, setRetraitEnCours] = useState(false);
 
   const majLigne = (i: number, champ: keyof Ligne, v: string) => setLignes(lignes.map((l, j) => (j === i ? { ...l, [champ]: v } : l)));
 
@@ -191,7 +195,10 @@ export function FormMembre({ g, auteur, membre, ordre, organisateur, moi, fermer
         Annuler
       </button>
 
-      {!nouveau && organisateur && membre.id !== moi && !membre.removed && (
+      {!nouveau && organisateur && membre.id !== moi && !membre.removed && !peutRetirerMembre(organisateurs, membre.id) && (
+        <p class="discret">{membre.name} est organisateur : retirez-lui d’abord ce rôle dans les réglages du groupe pour pouvoir le retirer.</p>
+      )}
+      {!nouveau && organisateur && membre.id !== moi && !membre.removed && peutRetirerMembre(organisateurs, membre.id) && (
         <div class="retrait">
           {!retrait ? (
             <button class="lien-bouton danger" type="button" onClick={() => setRetrait(true)}>
@@ -200,17 +207,27 @@ export function FormMembre({ g, auteur, membre, ordre, organisateur, moi, fermer
           ) : (
             <>
               <p class="discret">
-                {membre.name} ne sera plus coché par défaut dans les dépenses ; son solde reste compté. Vous pourrez le rétablir.
+                {membre.name} ne sera plus coché par défaut dans les dépenses ; son solde reste compté. Ses téléphones perdront l’accès au
+                groupe. Vous pourrez le rétablir. Connexion Internet nécessaire.
               </p>
               <button
                 class="bouton danger"
                 type="button"
-                onClick={() => {
-                  if (db) lancer(retirerMembre(db, g, auteur, membre));
-                  fermer();
+                disabled={retraitEnCours}
+                onClick={async () => {
+                  if (!db) return;
+                  setErreur(null);
+                  setRetraitEnCours(true);
+                  try {
+                    await retirerMembreEtTelephones(db, g, auteur, membre);
+                    fermer();
+                  } catch (e) {
+                    setErreur(messageErreurRoles(e));
+                    setRetraitEnCours(false);
+                  }
                 }}
               >
-                Confirmer le retrait
+                {retraitEnCours ? 'Retrait…' : 'Confirmer le retrait'}
               </button>
             </>
           )}
