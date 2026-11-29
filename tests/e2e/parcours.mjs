@@ -1218,6 +1218,252 @@ try {
     assert.equal(await A.page.getByTestId('cloture-interrompue').count(), 0);
   });
 
+  // ---------------------------------------------------------------- étape 8 : photos de tickets
+  /** Image PNG générée en mémoire dans la page (grande, avec du détail : elle doit être réduite). */
+  const imageDeTest = async (page, largeur, hauteur, teinte) => {
+    const base64 = await page.evaluate(
+      async ([w, h, t]) => {
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const x = c.getContext('2d');
+        for (let i = 0; i < w; i += 4) {
+          for (let j = 0; j < h; j += 4) {
+            x.fillStyle = `hsl(${(t + Math.random() * 60) % 360} ${40 + Math.random() * 50}% ${30 + Math.random() * 50}%)`;
+            x.fillRect(i, j, 4, 4);
+          }
+        }
+        x.fillStyle = '#fff';
+        x.font = 'bold 200px sans-serif';
+        x.fillText('TICKET', 100, h / 2);
+        const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+        const buf = new Uint8Array(await blob.arrayBuffer());
+        let bin = '';
+        for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+        return btoa(bin);
+      },
+      [largeur, hauteur, teinte],
+    );
+    return { name: 'ticket.png', mimeType: 'image/png', buffer: Buffer.from(base64, 'base64') };
+  };
+  const idDepense = async (libelle) => (await opsServeur(gC)).find((d) => d.fields.label?.stringValue === libelle)?.name.split('/').pop();
+  const ticketServeur = (id) => adminFs(`groups/${gC}/receipts/${id}`);
+  const ticketAbsent = async (id) => {
+    try {
+      await ticketServeur(id);
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  const nouvelleDepensePhoto = async (page, montant, libelle, fichier) => {
+    await page.goto(urlsGroupe(gC, '/depense/nouvelle'));
+    await page.getByLabel('Montant (€)').fill(montant);
+    await page.getByLabel('Libellé (facultatif)').fill(libelle);
+    assert.ok(await page.getByText('Photo du ticket (facultatif)').isVisible());
+    await page.getByTestId('photo-fichier').setInputFiles(fichier);
+    await page.getByTestId('apercu-photo').waitFor();
+    await page.getByRole('button', { name: 'Enregistrer' }).click();
+    await ligneDepense(page, libelle).waitFor();
+  };
+  const ouvrirDepense = async (page, libelle) => {
+    await page.goto(urlsGroupe(gC));
+    await ligneDepense(page, libelle).locator('a').click();
+    await page.getByLabel('Montant (€)').waitFor();
+  };
+  let imageA;
+
+  await verifier('photo : le formulaire propose « Prendre une photo » et « Choisir une image » juste avant Enregistrer', async () => {
+    await A.page.goto(urlsGroupe(gC, '/depense/nouvelle'));
+    await A.page.getByLabel('Montant (€)').waitFor();
+    assert.ok(await A.page.getByRole('button', { name: 'Prendre une photo' }).isVisible());
+    assert.ok(await A.page.getByRole('button', { name: 'Choisir une image' }).isVisible());
+    assert.equal(await A.page.getByTestId('photo-camera').getAttribute('capture'), 'environment');
+    assert.equal(await A.page.getByTestId('photo-camera').getAttribute('accept'), 'image/*');
+    // Ordre voulu : … Libellé, Catégorie, Photo, Enregistrer.
+    const ordre = await A.page.locator('form.formulaire').evaluate((f) => {
+      const pos = (n) => {
+        const e = [...f.querySelectorAll('label, legend, button[type=submit]')].find((x) => x.textContent.trim().startsWith(n));
+        return e ? [...f.querySelectorAll('*')].indexOf(e) : -1;
+      };
+      return ['Libellé', 'Catégorie', 'Photo du ticket', 'Enregistrer'].map(pos);
+    });
+    assert.ok(ordre.every((n) => n > 0) && [...ordre].sort((a, b) => a - b).join() === ordre.join(), `ordre des champs : ${ordre}`);
+    await A.page.screenshot({ path: `${CAPTURES}/45-formulaire-photo.png`, fullPage: true });
+  });
+
+  await verifier('photo : A ajoute une dépense avec une image de 3000 × 2000 ; réduite (≤ 1280 px) et enregistrée avec la dépense', async () => {
+    imageA = await imageDeTest(A.page, 3000, 2000, 20);
+    assert.ok(imageA.buffer.length > 900000, `image source assez lourde (${imageA.buffer.length})`);
+    await nouvelleDepensePhoto(A.page, '12', 'Ticket photo', imageA);
+    await ligneDepense(A.page, 'Ticket photo').getByTestId('icone-ticket').waitFor();
+    assert.equal(await ligneDepense(A.page, 'Courses').getByTestId('icone-ticket').count(), 0, 'pas d’icône sans photo');
+    await A.page.screenshot({ path: `${CAPTURES}/46-liste-icone-ticket.png`, fullPage: true });
+    const id = await idDepense('Ticket photo');
+    await attendreServeur('photo jamais reçue', async () => !(await ticketAbsent(id)));
+    const t = (await ticketServeur(id)).fields;
+    const octets = Buffer.from(t.data.bytesValue, 'base64').length;
+    console.log(`\n   photo enregistrée : ${t.width.integerValue} × ${t.height.integerValue}, ${t.mime.stringValue}, ${octets} octets (source ${imageA.buffer.length})`);
+    assert.ok(Math.max(Number(t.width.integerValue), Number(t.height.integerValue)) <= 1280);
+    assert.equal(Math.round((Number(t.width.integerValue) / Number(t.height.integerValue)) * 100), 150);
+    assert.ok(octets > 1000 && octets <= 900000);
+    assert.match(t.mime.stringValue, /^image\/(jpeg|webp)$/);
+    assert.ok(t.createdBy.stringValue && t.createdAt.timestampValue);
+    const op = (await opsServeur(gC)).find((d) => d.name.endsWith(`/${id}`));
+    assert.equal(op.fields.hasReceipt.booleanValue, true);
+    // L'historique ne contient jamais les octets.
+    const hist = (await adminFs(`groups/${gC}/history`)).documents.filter((d) => d.fields.targetId.stringValue === id);
+    assert.equal(hist.length, 1);
+    assert.ok(!JSON.stringify(hist[0]).includes(t.data.bytesValue.slice(0, 40)));
+  });
+
+  await verifier('photo : A ouvre la dépense, voit la photo (chargée à la demande) en plein écran, puis ferme', async () => {
+    await ouvrirDepense(A.page, 'Ticket photo');
+    assert.equal(await A.page.locator('.miniature').count(), 0, 'rien n’est chargé avant la demande');
+    await A.page.getByRole('button', { name: 'Voir la photo' }).click();
+    const plein = A.page.getByTestId('visionneuse');
+    await plein.waitFor();
+    const dims = await plein.locator('img').evaluate(async (i) => (await i.decode(), [i.naturalWidth, i.naturalHeight]));
+    assert.ok(dims[0] > 0 && Math.max(...dims) <= 1280, `dimensions ${dims}`);
+    await A.page.screenshot({ path: `${CAPTURES}/47-photo-plein-ecran.png` });
+    await plein.getByRole('button', { name: 'Fermer' }).click();
+    await plein.waitFor({ state: 'detached' });
+    await A.page.locator('.miniature').click();
+    await plein.waitFor();
+    await plein.locator('img').click();
+    await plein.waitFor({ state: 'detached' });
+  });
+
+  await verifier('photo : A crée une deuxième dépense avec photo (« Ticket 2 », via « Prendre une photo »)', async () => {
+    const img2 = await imageDeTest(A.page, 1600, 1200, 200);
+    await A.page.goto(urlsGroupe(gC, '/depense/nouvelle'));
+    await A.page.getByLabel('Montant (€)').fill('8');
+    await A.page.getByLabel('Libellé (facultatif)').fill('Ticket 2');
+    await A.page.getByTestId('photo-camera').setInputFiles(img2);
+    await A.page.getByTestId('apercu-photo').waitFor();
+    // « Retirer la photo » avant d'enregistrer : plus d'aperçu, puis on la remet.
+    await A.page.getByRole('button', { name: 'Retirer la photo' }).click();
+    assert.equal(await A.page.getByTestId('apercu-photo').count(), 0);
+    await A.page.getByTestId('photo-fichier').setInputFiles(img2);
+    await A.page.getByTestId('apercu-photo').waitFor();
+    await A.page.getByRole('button', { name: 'Enregistrer' }).click();
+    await ligneDepense(A.page, 'Ticket 2').getByTestId('icone-ticket').waitFor();
+    const id = await idDepense('Ticket 2');
+    await attendreServeur('photo 2 jamais reçue', async () => !(await ticketAbsent(id)));
+  });
+
+  await verifier('photo : Bruno (autre téléphone) voit l’icône, ouvre la photo en ligne, puis HORS LIGNE après ce premier affichage', async () => {
+    await P.page.goto(urlsGroupe(gC));
+    await ligneDepense(P.page, 'Ticket photo').getByTestId('icone-ticket').waitFor();
+    await ligneDepense(P.page, 'Ticket 2').getByTestId('icone-ticket').waitFor();
+    await ouvrirDepense(P.page, 'Ticket photo');
+    await P.page.getByRole('button', { name: 'Voir la photo' }).click();
+    await P.page.getByTestId('visionneuse').waitFor();
+    await P.page.getByRole('button', { name: 'Fermer' }).click();
+    // Hors ligne : retour à la liste puis nouvelle ouverture du formulaire (rien n'est gardé en mémoire de la page).
+    await P.ctx.setOffline(true);
+    await P.page.getByRole('button', { name: 'Annuler' }).click();
+    await ligneDepense(P.page, 'Ticket photo').locator('a').click();
+    await P.page.getByRole('button', { name: 'Voir la photo' }).click();
+    const plein = P.page.getByTestId('visionneuse');
+    await plein.waitFor({ timeout: 30000 });
+    const dims = await plein.locator('img').evaluate(async (i) => (await i.decode(), i.naturalWidth));
+    assert.ok(dims > 0);
+    await P.page.getByRole('button', { name: 'Fermer' }).click();
+    // Une photo jamais ouverte sur ce téléphone n'est pas disponible hors ligne : message clair.
+    await P.page.getByRole('button', { name: 'Annuler' }).click();
+    await ligneDepense(P.page, 'Ticket 2').locator('a').click();
+    await P.page.getByRole('button', { name: 'Voir la photo' }).click();
+    await P.page.getByText(/Photo indisponible/).waitFor({ timeout: 30000 });
+    await P.page.screenshot({ path: `${CAPTURES}/48-photo-hors-ligne.png` });
+    await P.ctx.setOffline(false);
+  });
+
+  await verifier('photo : Bruno ajoute une dépense avec photo HORS LIGNE ; visible tout de suite, envoyée au retour du réseau', async () => {
+    const img3 = await imageDeTest(P.page, 2000, 3000, 300);
+    await P.ctx.setOffline(true);
+    await P.page.goto(urlsGroupe(gC, '/depense/nouvelle')).catch(() => {});
+    await P.page.getByLabel('Montant (€)').waitFor({ timeout: 30000 });
+    await P.page.getByLabel('Montant (€)').fill('5');
+    await P.page.getByLabel('Libellé (facultatif)').fill('Ticket hors ligne');
+    await P.page.getByTestId('photo-fichier').setInputFiles(img3);
+    await P.page.getByTestId('apercu-photo').waitFor();
+    await P.page.getByRole('button', { name: 'Enregistrer' }).click();
+    await ligneDepense(P.page, 'Ticket hors ligne').getByTestId('icone-ticket').waitFor({ timeout: 15000 });
+    await ligneDepense(P.page, 'Ticket hors ligne').locator('a').click();
+    await P.page.getByRole('button', { name: 'Voir la photo' }).click();
+    await P.page.getByTestId('visionneuse').waitFor({ timeout: 15000 });
+    await P.page.getByRole('button', { name: 'Fermer' }).click();
+    await P.ctx.setOffline(false);
+    await attendreServeur('dépense + photo hors ligne jamais reçues', async () => {
+      const id = await idDepense('Ticket hors ligne');
+      return !!id && !(await ticketAbsent(id));
+    });
+    const id = await idDepense('Ticket hors ligne');
+    const t = (await ticketServeur(id)).fields;
+    assert.ok(Number(t.height.integerValue) <= 1280 && Number(t.height.integerValue) > Number(t.width.integerValue), 'portrait 2000 × 3000 réduit, ratio conservé');
+    assert.equal(Math.round((Number(t.height.integerValue) / Number(t.width.integerValue)) * 10), 15);
+    assert.equal((await opsServeur(gC)).find((d) => d.name.endsWith(`/${id}`)).fields.hasReceipt.booleanValue, true);
+  });
+
+  await verifier('photo : groupe clos → la photo reste visible, mais ne peut plus être ajoutée, retirée ni remplacée', async () => {
+    const idT2 = await idDepense('Ticket 2');
+    await adminFs(`groups/${gC}?updateMask.fieldPaths=status`, { method: 'PATCH', body: JSON.stringify({ fields: { status: { stringValue: 'clos' } } }) });
+    await A.page.goto(urlsGroupe(gC));
+    await A.page.getByTestId('bandeau-clos').waitFor();
+    assert.equal(await ligneDepense(A.page, 'Courses').locator('a').count(), 0, 'sans photo : pas de lien');
+    await ligneDepense(A.page, 'Ticket 2').getByTestId('icone-ticket').waitFor();
+    await ligneDepense(A.page, 'Ticket 2').locator('a').click();
+    await A.page.getByText('Lecture seule : cette dépense ne peut pas être modifiée.').waitFor();
+    for (const nom of ['Prendre une photo', 'Choisir une image', 'Retirer la photo']) {
+      assert.equal(await A.page.getByRole('button', { name: nom }).count(), 0, nom);
+    }
+    assert.equal(await A.page.getByRole('button', { name: 'Enregistrer' }).count(), 0);
+    await A.page.getByRole('button', { name: 'Voir la photo' }).click();
+    await A.page.getByTestId('visionneuse').waitFor();
+    await A.page.screenshot({ path: `${CAPTURES}/49-photo-groupe-clos.png` });
+    await A.page.getByRole('button', { name: 'Fermer' }).click();
+    // Même avec une écriture forcée, les règles refusent.
+    assert.equal(await ticketAbsent(idT2), false);
+    await adminFs(`groups/${gC}?updateMask.fieldPaths=status`, { method: 'PATCH', body: JSON.stringify({ fields: { status: { stringValue: 'ouvert' } } }) });
+    await A.page.getByTestId('bandeau-clos').waitFor({ state: 'detached' });
+  });
+
+  await verifier('photo : A remplace la photo de « Ticket 2 » (suppression puis recréation), puis retire celle de « Ticket photo »', async () => {
+    const idT2 = await idDepense('Ticket 2');
+    const avant = (await ticketServeur(idT2)).fields.data.bytesValue;
+    await ouvrirDepense(A.page, 'Ticket 2');
+    await A.page.getByTestId('photo-fichier').setInputFiles(await imageDeTest(A.page, 1200, 900, 100));
+    await A.page.getByTestId('apercu-photo').waitFor();
+    await A.page.getByRole('button', { name: 'Enregistrer' }).click();
+    await ligneDepense(A.page, 'Ticket 2').getByTestId('icone-ticket').waitFor();
+    await attendreServeur('remplacement jamais reçu', async () => {
+      try {
+        return (await ticketServeur(idT2)).fields.data.bytesValue !== avant;
+      } catch {
+        return false;
+      }
+    });
+    assert.equal((await opsServeur(gC)).find((d) => d.name.endsWith(`/${idT2}`)).fields.hasReceipt.booleanValue, true);
+
+    const idP = await idDepense('Ticket photo');
+    await ouvrirDepense(A.page, 'Ticket photo');
+    await A.page.getByRole('button', { name: 'Retirer la photo' }).click();
+    await A.page.getByRole('button', { name: 'Garder la photo' }).waitFor();
+    await A.page.getByRole('button', { name: 'Enregistrer' }).click();
+    await ligneDepense(A.page, 'Ticket photo').waitFor();
+    assert.equal(await ligneDepense(A.page, 'Ticket photo').getByTestId('icone-ticket').count(), 0);
+    await attendreServeur('retrait jamais reçu', () => ticketAbsent(idP));
+    assert.equal((await opsServeur(gC)).find((d) => d.name.endsWith(`/${idP}`)).fields.hasReceipt.booleanValue, false);
+    // Historique : une ligne « a ajouté / retiré la photo du ticket », jamais d'octets.
+    await onglet(A.page, 'Historique');
+    await A.page.getByTestId('ligne-historique').filter({ hasText: 'a retiré la photo du ticket de la dépense Ticket photo' }).first().waitFor();
+    await A.page.screenshot({ path: `${CAPTURES}/50-historique-photo.png`, fullPage: true });
+    const hist = (await adminFs(`groups/${gC}/history`)).documents.filter((d) => d.fields.targetId.stringValue === idP);
+    assert.equal(hist.length, 2, 'création avec photo, puis retrait');
+    assert.ok(hist.every((h) => !JSON.stringify(h).includes('bytesValue')));
+  });
+
   console.log('\nParcours de bout en bout : tout est passé.');
 } catch (e) {
   console.error('\nÉCHEC :', e);

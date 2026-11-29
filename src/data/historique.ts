@@ -110,6 +110,8 @@ const FORMATEURS: Record<string, Record<string, [string, Formateur]>> = {
     ],
     from: ['de', (v, c) => nomOuAucun(v, c, 'personne')],
     to: ['à', (v, c) => nomOuAucun(v, c, 'personne')],
+    // Jamais les octets : seulement la présence de la photo du ticket (étape 8).
+    hasReceipt: ['photo du ticket', (v) => (v === true ? 'ajoutée' : 'aucune')],
   },
   members: {
     name: ['nom', (v) => String(v ?? '')],
@@ -207,7 +209,7 @@ export function actionEnClair(e: Pick<EntreeHistorique, 'coll' | 'action' | 'bef
   const ch = champsChanges(coll, before, after, c);
   switch (action) {
     case 'create':
-      return `${coll === 'families' || coll === 'presets' || coll === 'groups' ? 'a créé' : 'a ajouté'} ${cible}${montantDe(coll, after)}`;
+      return `${coll === 'families' || coll === 'presets' || coll === 'groups' ? 'a créé' : 'a ajouté'} ${cible}${montantDe(coll, after)}${coll === 'operations' && after?.hasReceipt === true ? ' avec la photo du ticket' : ''}`;
     case 'delete':
       return `a supprimé ${cible}${montantDe(coll, before)}`;
     case 'restore':
@@ -221,6 +223,9 @@ export function actionEnClair(e: Pick<EntreeHistorique, 'coll' | 'action' | 'bef
     default: {
       if (coll === 'members' && ch.length === 1 && ch[0]!.champ === 'retiré') {
         return `${after?.removed ? 'a retiré' : 'a rétabli'} ${cible}`;
+      }
+      if (coll === 'operations' && ch.length === 1 && ch[0]!.champ === 'photo du ticket') {
+        return `${after?.hasReceipt === true ? 'a ajouté' : 'a retiré'} la photo du ticket de ${cible}`;
       }
       return `a modifié ${cible}${resumeChangements(ch)}`;
     }

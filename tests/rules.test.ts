@@ -14,6 +14,7 @@ import {
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import {
+  Bytes,
   collection,
   deleteDoc,
   doc,
@@ -61,6 +62,8 @@ import {
 import { aujourdhui } from '../src/data/dates';
 import { CATEGORIES_PAR_DEFAUT, type DonneesDepense, type Operation } from '../src/data/depenses';
 import { changerPorteur, creerDepense, modifierDepense, nouvelIdOperation, supprimerDepense } from '../src/data/operations';
+import { creerTicketDansLot, refTicket, supprimerTicketDansLot, lireTicket } from '../src/data/tickets';
+import type { PhotoCompressee } from '../src/data/photo';
 import { donneesReglement } from '../src/data/cagnotte';
 import { marquerVuServeur, restaurer, restaurerFamille, revenirAVersion } from '../src/data/versions';
 import { detecterConflits, type EntreeHistorique } from '../src/data/historique';
@@ -1265,5 +1268,144 @@ describe('étape 7 : clôture, lecture seule et réouverture', () => {
     expect((await lire(alice, g, 'settlements'))).toHaveLength(0);
     expect((await lire(alice, g, 'operations')).filter((o) => o.subtype === 'reste_cagnotte' && o.deleted === false)).toHaveLength(0);
     expect((await getDoc(doc(alice, 'groups', g))).data()!.status).toBe('ouvert');
+  });
+});
+
+describe('étape 8 : photos de tickets (receipts)', () => {
+  const photo = (n: number, v = 7): PhotoCompressee => ({ octets: new Uint8Array(n).fill(v), mime: 'image/jpeg', width: 640, height: 480 });
+  const donnees = (mAlice: string, mBruno: string): DonneesDepense => ({
+    type: 'depense', amountCents: 2000, date: aujourdhui(), label: 'Restaurant', categoryId: null,
+    payers: [{ who: mAlice, amountCents: 2000 }], beneficiaries: [{ memberId: mAlice, weightCenti: 100 }, { memberId: mBruno, weightCenti: 100 }],
+    from: null, to: null, subtype: null,
+  });
+  const brut = (n: number) => ({ data: Bytes.fromUint8Array(new Uint8Array(n)), mime: 'image/jpeg', width: 1, height: 1, createdBy: 'x', createdAt: serverTimestamp() });
+  const lireOp = async (db: Firestore, g: string, id: string) => ({ ...(await getDoc(doc(db, 'groups', g, 'operations', id))).data()!, id }) as unknown as Operation;
+  const historique = async (db: Firestore, g: string, id: string) =>
+    (await getDocs(collection(db, 'groups', g, 'history'))).docs.map((d) => d.data()).filter((h) => h.targetId === id);
+
+  it('création : 900 000 octets acceptés, 900 001 refusés', async () => {
+    const { bruno, g } = await groupeAvecBruno();
+    await assertSucceeds(setDoc(doc(bruno, 'groups', g, 'receipts', 'ok'), brut(900000)));
+    await assertFails(setDoc(doc(bruno, 'groups', g, 'receipts', 'trop'), brut(900001)));
+    await assertFails(setDoc(doc(bruno, 'groups', g, 'receipts', 'texte'), { ...brut(10), data: 'pas des octets' }));
+  });
+
+  it('modification refusée ; suppression acceptée', async () => {
+    const { bruno, g } = await groupeAvecBruno();
+    await assertSucceeds(setDoc(doc(bruno, 'groups', g, 'receipts', 'r1'), brut(1000)));
+    await assertFails(updateDoc(doc(bruno, 'groups', g, 'receipts', 'r1'), { mime: 'image/png' }));
+    await assertFails(setDoc(doc(bruno, 'groups', g, 'receipts', 'r1'), brut(2000)));
+    await assertSucceeds(deleteDoc(doc(bruno, 'groups', g, 'receipts', 'r1')));
+    expect((await getDoc(doc(bruno, 'groups', g, 'receipts', 'r1'))).exists()).toBe(false);
+  });
+
+  it('lecture : membres seulement', async () => {
+    const { alice, g } = await groupeAvecBruno();
+    await assertSucceeds(setDoc(doc(alice, 'groups', g, 'receipts', 'r1'), brut(100)));
+    await assertSucceeds(getDoc(doc(tel('bruno'), 'groups', g, 'receipts', 'r1')));
+    await assertFails(getDoc(doc(tel('etranger'), 'groups', g, 'receipts', 'r1')));
+    await assertFails(getDoc(doc(anonyme(), 'groups', g, 'receipts', 'r1')));
+  });
+
+  it('groupe clos : photo lisible, création et suppression refusées', async () => {
+    const { alice, bruno, g } = await groupeAvecBruno();
+    await assertSucceeds(setDoc(doc(bruno, 'groups', g, 'receipts', 'r1'), brut(100)));
+    await admin((db) => updateDoc(doc(db, 'groups', g), { status: 'clos' }));
+    await assertSucceeds(getDoc(doc(alice, 'groups', g, 'receipts', 'r1')));
+    await assertFails(setDoc(doc(bruno, 'groups', g, 'receipts', 'r2'), brut(100)));
+    await assertFails(deleteDoc(doc(bruno, 'groups', g, 'receipts', 'r1')));
+  });
+
+  it('dépense + photo dans le même lot ; hasReceipt vrai ; historique sans octets', async () => {
+    const { alice, bruno, g, mAlice, mBruno } = await groupeAvecBruno();
+    const auteur = { memberId: mBruno, uid: 'bruno' };
+    const id = nouvelIdOperation(bruno, g);
+    await assertSucceeds(creerDepense(bruno, g, auteur, id, donnees(mAlice, mBruno), null, photo(5000)));
+    expect((await lireOp(alice, g, id)).hasReceipt).toBe(true);
+    const t = await lireTicket(alice, g, id);
+    expect(t).toMatchObject({ width: 640, height: 480 });
+    expect(t!.blob.size).toBe(5000);
+    expect(t!.blob.type).toBe('image/jpeg');
+    const doc1 = (await getDoc(refTicket(alice, g, id))).data()!;
+    expect(doc1).toMatchObject({ mime: 'image/jpeg', createdBy: mBruno });
+    const h = await historique(alice, g, id);
+    expect(h.map((x) => x.action)).toEqual(['create']);
+    expect(JSON.stringify(h)).not.toContain('Bytes');
+    expect(h.every((x) => !Object.values({ ...x.before, ...x.after }).some((v) => v instanceof Bytes))).toBe(true);
+    // Rien de lié à la photo dans l'historique (un seul document par élément).
+    expect((await getDocs(collection(alice, 'groups', g, 'history'))).docs.filter((d) => d.data().coll === 'receipts')).toHaveLength(0);
+  });
+
+  it('photo refusée (> 900 000 octets) : la dépense du même lot est refusée aussi', async () => {
+    const { alice, g, mAlice, mBruno } = await groupeAvecBruno();
+    const id = nouvelIdOperation(alice, g);
+    await assertFails(creerDepense(alice, g, { memberId: mAlice, uid: 'alice' }, id, donnees(mAlice, mBruno), null, photo(900001)));
+    expect((await getDoc(doc(alice, 'groups', g, 'operations', id))).exists()).toBe(false);
+  });
+
+  it('ajout puis retrait sur une dépense existante : hasReceipt, historique, rev', async () => {
+    const { alice, g, mAlice, mBruno } = await groupeAvecBruno();
+    const auteur = { memberId: mAlice, uid: 'alice' };
+    const id = nouvelIdOperation(alice, g);
+    await assertSucceeds(creerDepense(alice, g, auteur, id, donnees(mAlice, mBruno)));
+    const v1 = await lireOp(alice, g, id);
+    expect(v1.hasReceipt).toBe(false);
+    await assertSucceeds(modifierDepense(alice, g, auteur, v1, donnees(mAlice, mBruno), { action: 'ajouter', photo: photo(3000) }));
+    const v2 = await lireOp(alice, g, id);
+    expect(v2).toMatchObject({ hasReceipt: true, rev: 2 });
+    expect((await lireTicket(alice, g, id))!.blob.size).toBe(3000);
+    await assertSucceeds(modifierDepense(alice, g, auteur, v2, donnees(mAlice, mBruno), { action: 'retirer' }));
+    const v3 = await lireOp(alice, g, id);
+    expect(v3).toMatchObject({ hasReceipt: false, rev: 3 });
+    expect(await lireTicket(alice, g, id)).toBeNull();
+    const h = (await historique(alice, g, id)).sort((a, b) => a.baseRev === null ? -1 : (a.baseRev ?? 0) - (b.baseRev ?? 0));
+    expect(h.map((x) => [x.action, x.before?.hasReceipt ?? null, x.after?.hasReceipt])).toEqual([
+      ['create', null, false],
+      ['update', false, true],
+      ['update', true, false],
+    ]);
+  });
+
+  it('remplacement : suppression puis création (deux lots), la nouvelle photo remplace l’ancienne', async () => {
+    const { alice, g, mAlice, mBruno } = await groupeAvecBruno();
+    const auteur = { memberId: mAlice, uid: 'alice' };
+    const id = nouvelIdOperation(alice, g);
+    await creerDepense(alice, g, auteur, id, donnees(mAlice, mBruno), null, photo(1000, 1));
+    const v = await lireOp(alice, g, id);
+    await assertSucceeds(modifierDepense(alice, g, auteur, v, donnees(mAlice, mBruno), { action: 'remplacer', photo: photo(2000, 2) }));
+    const t = await lireTicket(alice, g, id);
+    expect(t!.blob.size).toBe(2000);
+    expect((await lireOp(alice, g, id)).hasReceipt).toBe(true);
+  });
+
+  it('supprimer et recréer le même document dans UN seul lot est refusé (d’où les deux lots)', async () => {
+    const { alice, g, mAlice, mBruno } = await groupeAvecBruno();
+    const auteur = { memberId: mAlice, uid: 'alice' };
+    const id = nouvelIdOperation(alice, g);
+    await creerDepense(alice, g, auteur, id, donnees(mAlice, mBruno), null, photo(1000));
+    const b = writeBatch(alice);
+    supprimerTicketDansLot(b, alice, g, id);
+    creerTicketDansLot(b, alice, g, auteur, id, photo(1500));
+    await assertFails(b.commit());
+  });
+
+  it('groupe clos : ajout, retrait et remplacement de photo refusés, la photo reste lisible', async () => {
+    const { alice, g, mAlice, mBruno } = await groupeAvecBruno();
+    const auteur = { memberId: mAlice, uid: 'alice' };
+    const avec = nouvelIdOperation(alice, g);
+    const sans = nouvelIdOperation(alice, g);
+    await creerDepense(alice, g, auteur, avec, donnees(mAlice, mBruno), null, photo(1000));
+    await creerDepense(alice, g, auteur, sans, donnees(mAlice, mBruno));
+    const vAvec = await lireOp(alice, g, avec);
+    const vSans = await lireOp(alice, g, sans);
+    await admin((db) => updateDoc(doc(db, 'groups', g), { status: 'clos' }));
+    await assertFails(modifierDepense(alice, g, auteur, vSans, donnees(mAlice, mBruno), { action: 'ajouter', photo: photo(500) }));
+    await assertFails(modifierDepense(alice, g, auteur, vAvec, donnees(mAlice, mBruno), { action: 'retirer' }));
+    await assertFails(modifierDepense(alice, g, auteur, vAvec, donnees(mAlice, mBruno), { action: 'remplacer', photo: photo(500) }));
+    // Le second lot (création) est lui aussi rejeté : on lui laisse le temps avant de relire.
+    await new Promise((r) => setTimeout(r, 1000));
+    expect((await lireTicket(alice, g, avec))!.blob.size).toBe(1000);
+    expect((await lireOp(alice, g, avec)).hasReceipt).toBe(true);
+    expect(await lireTicket(alice, g, sans)).toBeNull();
   });
 });

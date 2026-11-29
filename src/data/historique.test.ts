@@ -38,6 +38,27 @@ function entree(p: Partial<EntreeHistorique>): EntreeHistorique {
   return { id: 'h', coll: 'operations', targetId: 'op1', action: 'update', before: null, after: null, baseRev: null, by: 'M', byUid: 'u-m', at: ts(SAM), ...p };
 }
 
+describe('photo du ticket (étape 8)', () => {
+  const sans = { ...depense, hasReceipt: false };
+  const avec = { ...depense, hasReceipt: true };
+  const nbsp = (t: string) => t.replace(/[\u00a0\u202f]/g, ' ');
+  it('ajout et retrait : une phrase dédiée, sans octets', () => {
+    expect(actionEnClair(entree({ before: sans, after: avec }), ctx)).toBe('a ajouté la photo du ticket de la dépense Courses');
+    expect(actionEnClair(entree({ before: avec, after: sans }), ctx)).toBe('a retiré la photo du ticket de la dépense Courses');
+  });
+  it('anciennes dépenses sans champ hasReceipt : rien à signaler', () => {
+    expect(champsChanges('operations', depense, sans, ctx)).toEqual([]);
+  });
+  it('avec un autre changement : listé parmi les champs', () => {
+    const t = nbsp(actionEnClair(entree({ before: sans, after: { ...avec, label: 'Marché' } }), ctx));
+    expect(t).toContain('libellé : Courses → Marché');
+    expect(t).toContain('photo du ticket : aucune → ajoutée');
+  });
+  it('création avec photo', () => {
+    expect(nbsp(actionEnClair(entree({ action: 'create', after: avec }), ctx))).toBe('a ajouté la dépense Courses (45,00 €) avec la photo du ticket');
+  });
+});
+
 describe('formatage des lignes d’historique', () => {
   it('modification d’un montant : « Marc a modifié la dépense Courses (45,00 € → 52,30 €) – sam. 12/07 14:32 »', () => {
     const e = entree({ before: depense, after: { ...depense, amountCents: 5230, payers: [{ who: 'M', amountCents: 5230 }], rev: 2 }, baseRev: 1 });

@@ -22,11 +22,12 @@ import {
   type Operation,
 } from '../data/depenses';
 import { messageRefus } from '../data/membres';
-import { creerDepense, modifierDepense, nouvelIdOperation, supprimerDepense } from '../data/operations';
+import { creerDepense, modifierDepense, nouvelIdOperation, supprimerDepense, type ChangementPhoto } from '../data/operations';
 import { ChoixBeneficiaires } from './ChoixBeneficiaires';
 import { lancer } from './ecriture';
 import { BadgeConflit, useConflitsDepenses } from './Historique';
 import { PageGroupe, type DonneesGroupe } from './PageGroupe';
+import { PHOTO_INCHANGEE, PhotoTicket, type ChoixPhoto } from './PhotoTicket';
 
 function Formulaire({ d, existante }: { d: DonneesGroupe; existante: Operation | null }) {
   const { g, membres, familles, presets, groupe, auteur, moi, peutEcrire } = d;
@@ -37,6 +38,8 @@ function Formulaire({ d, existante }: { d: DonneesGroupe; existante: Operation |
   );
   const [erreurs, setErreurs] = useState<string[]>([]);
   const [suppr, setSuppr] = useState(false);
+  const [photo, setPhoto] = useState<ChoixPhoto>(PHOTO_INCHANGEE);
+  const [photoOccupee, setPhotoOccupee] = useState(false);
 
   const maj = (f: (e: EtatDepense) => EtatDepense) => setEtat((e) => f(e));
   const categories = categoriesEffectives(groupe?.categories);
@@ -65,7 +68,18 @@ function Formulaire({ d, existante }: { d: DonneesGroupe; existante: Operation |
     }
     setErreurs([]);
     try {
-      lancer(existante ? modifierDepense(db, g, auteur, existante, r.donnees) : creerDepense(db, g, auteur, opId, r.donnees, groupe));
+      const avait = !!existante?.hasReceipt;
+      const changement: ChangementPhoto =
+        photo.etat === 'nouvelle'
+          ? { action: avait ? 'remplacer' : 'ajouter', photo: photo.photo }
+          : photo.etat === 'retiree' && avait
+            ? { action: 'retirer' }
+            : { action: 'aucun' };
+      lancer(
+        existante
+          ? modifierDepense(db, g, auteur, existante, r.donnees, changement)
+          : creerDepense(db, g, auteur, opId, r.donnees, groupe, photo.etat === 'nouvelle' ? photo.photo : null),
+      );
       retour();
     } catch (err) {
       setErreurs([messageRefus(err)]);
@@ -196,6 +210,16 @@ function Formulaire({ d, existante }: { d: DonneesGroupe; existante: Operation |
         </select>
       </label>
 
+      <PhotoTicket
+        g={g}
+        opId={opId}
+        existe={!!existante?.hasReceipt}
+        modifiable={peutEcrire}
+        choix={photo}
+        onChoix={setPhoto}
+        onOccupe={setPhotoOccupee}
+      />
+
       {erreurs.length > 0 && (
         <div class="erreur" role="alert">
           {erreurs.map((m) => (
@@ -204,7 +228,7 @@ function Formulaire({ d, existante }: { d: DonneesGroupe; existante: Operation |
         </div>
       )}
       {peutEcrire ? (
-        <button class="bouton" type="submit">
+        <button class="bouton" type="submit" disabled={photoOccupee}>
           Enregistrer
         </button>
       ) : (

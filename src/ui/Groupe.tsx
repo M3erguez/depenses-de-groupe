@@ -100,7 +100,15 @@ function ListeDepenses({ d }: { d: DonneesGroupe }) {
             const contenu = (
               <>
                 <span class="ligne-membre">
-                  <strong>{libelleDepense(op, categories)}</strong>
+                  <strong>
+                    {libelleDepense(op, categories)}
+                    {op.hasReceipt && (
+                      <span class="icone-ticket" role="img" aria-label="Photo du ticket" data-testid="icone-ticket">
+                        {' '}
+                        📎
+                      </span>
+                    )}
+                  </strong>
                   <strong class="montant">{formatEuros(op.amountCents)}</strong>
                 </span>
                 <span class="discret">
@@ -117,7 +125,7 @@ function ListeDepenses({ d }: { d: DonneesGroupe }) {
             );
             return (
               <li key={op.id} data-testid="depense" class={nouveau ? 'nouveau' : undefined}>
-                {peutEcrire ? (
+                {peutEcrire || op.hasReceipt ? (
                   <a class="ligne-depense" href={`#/groupe/${g}/depense/${op.id}`}>
                     {contenu}
                   </a>

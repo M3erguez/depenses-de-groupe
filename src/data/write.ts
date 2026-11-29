@@ -98,10 +98,20 @@ export function ajouterAuLot(batch: WriteBatch, db: Firestore, g: string, auteur
   });
 }
 
-/** Écrit plusieurs modifications (et leur historique) en un seul lot atomique. */
-export function ecrire(db: Firestore, g: string, auteur: Auteur, modifications: Modification[]): Promise<void> {
+/**
+ * Écrit plusieurs modifications (et leur historique) en un seul lot atomique.
+ * `supplement` ajoute au même lot des écritures SANS historique (photos de tickets, `tickets.ts`).
+ */
+export function ecrire(
+  db: Firestore,
+  g: string,
+  auteur: Auteur,
+  modifications: Modification[],
+  supplement?: (batch: WriteBatch) => void,
+): Promise<void> {
   const batch = writeBatch(db);
   for (const m of modifications) ajouterAuLot(batch, db, g, auteur, m);
+  supplement?.(batch);
   return batch.commit();
 }
 
