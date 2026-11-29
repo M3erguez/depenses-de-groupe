@@ -77,3 +77,29 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 @media (prefers-color-scheme: dark) {
   .erreur { color: #ffb4ab; background: #410e0b; }
 }
+
+/* Étape 3 : membres */
+.onglets { display: flex; gap: 0.25rem; background: var(--carte); border: 1px solid var(--bord); border-radius: 12px; padding: 0.25rem; }
+.onglet { flex: 1; background: none; border: 0; border-radius: 9px; padding: 0.6rem 0.25rem; font: inherit; font-weight: 600; color: var(--discret); min-height: 44px; cursor: pointer; }
+.onglet[aria-selected='true'] { background: var(--accent); color: #fff; }
+.carte-membre { display: flex; flex-direction: column; gap: 0.15rem; }
+.carte-membre strong { font-weight: 600; }
+.ligne-membre { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+.tel.avec::before, .tel.sans::before { content: ''; display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 50%; margin-right: 0.4rem; }
+.tel.avec::before { background: var(--ok); }
+.tel.sans::before { background: var(--warn); }
+.grise { opacity: 0.6; }
+.retires summary { cursor: pointer; padding: 0.6rem 0; color: var(--discret); font-weight: 600; }
+.retires .liste { margin-top: 0.5rem; }
+.bloc-action, .periode { display: flex; flex-direction: column; gap: 0.75rem; }
+.bloc-action p { margin: 0; }
+.choix-membres { border: 1px solid var(--bord); border-radius: 12px; padding: 0.25rem 0.75rem 0.5rem; margin: 0; display: flex; flex-direction: column; background: var(--carte); }
+.choix-membres legend { font-weight: 600; padding: 0 0.35rem; }
+.formulaire .choix-membre { flex-direction: row; align-items: center; gap: 0.75rem; font-weight: 500; min-height: 48px; cursor: pointer; }
+.choix-membre input[type='checkbox'] { width: 1.4rem; min-height: 0; height: 1.4rem; flex: none; }
+.tout-cocher { display: flex; gap: 1rem; }
+select { font: inherit; font-size: 1rem; padding: 0.75rem 0.85rem; border: 1px solid var(--bord); border-radius: 10px; background: var(--carte); color: var(--texte); min-height: 48px; width: 100%; }
+.retrait { display: flex; flex-direction: column; gap: 0.5rem; }
+.danger { color: #b3261e; }
+.bouton.danger { background: #b3261e; color: #fff; }
+@media (prefers-color-scheme: dark) { .danger { color: #ffb4ab; } }

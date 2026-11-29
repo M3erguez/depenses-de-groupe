@@ -100,6 +100,10 @@ export function Groupe({ params, inviter = false }: { params: { g: string }; inv
         ))}
       </ul>
 
+      <a class="bouton secondaire" href={`#/groupe/${g}/membres`}>
+        Gérer les membres
+      </a>
+
       {gd && !ouvert && (
         <button class="bouton" type="button" onClick={() => setOuvert(true)}>
           Inviter

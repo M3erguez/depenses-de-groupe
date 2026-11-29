@@ -38,6 +38,22 @@ import {
 } from '../src/data/inscription';
 import { genererCodeInvitation, hacherPin } from '../src/data/codes';
 import { ajouterAuLot, champsCreation, champsModification } from '../src/data/write';
+import {
+  ajouterMembre,
+  aUnTelephone,
+  creerFamille,
+  creerPreset,
+  modifierFamille,
+  modifierMembre,
+  modifierPreset,
+  retirerMembre,
+  supprimerFamille,
+  supprimerPreset,
+  type Famille,
+  type Membre,
+  type Preset,
+} from '../src/data/membres';
+import { aujourdhui } from '../src/data/dates';
 
 let env: RulesTestEnvironment;
 
@@ -423,5 +439,173 @@ describe('limite des appels get/exists dans les lots', () => {
     };
     await assertSucceeds(lot(6));
     await assertFails(lot(7));
+  });
+});
+
+describe('étape 3 : membres, familles, groupes réutilisables', () => {
+  const lireMembre = async (db: Firestore, g: string, id: string) =>
+    ({ ...(await getDoc(doc(db, 'groups', g, 'members', id))).data(), id }) as unknown as Membre;
+  const lireTous = async (db: Firestore, g: string) =>
+    (await getDocs(collection(db, 'groups', g, 'members'))).docs.map((d) => ({ ...d.data(), id: d.id }) as unknown as Membre);
+  const historique = async (db: Firestore, g: string, targetId: string) =>
+    (await getDocs(collection(db, 'groups', g, 'history'))).docs.map((d) => d.data()).filter((h) => h.targetId === targetId);
+
+  it('un membre créé à l’inscription a une période ouverte à la date du jour', async () => {
+    const { alice, g, mAlice, mBruno } = await groupeAvecBruno();
+    const periodes = [{ from: aujourdhui(), to: null }];
+    expect((await lireMembre(alice, g, mAlice)).periods).toEqual(periodes);
+    expect((await lireMembre(alice, g, mBruno)).periods).toEqual(periodes);
+  });
+
+  it('ajout d’un membre sans téléphone : accepté, avec historique ; un téléphone non identifié est refusé', async () => {
+    const { alice, bruno, g, mAlice, inviteCode } = await groupeAvecBruno();
+    const auteur = { memberId: mAlice, uid: 'alice' };
+    await assertSucceeds(
+      ajouterMembre(alice, g, auteur, { name: 'Chloé', weightCenti: 50, periods: [{ from: '2026-07-12', to: '2026-07-18' }], order: 2 }),
+    );
+    const tous = await lireTous(bruno, g);
+    const chloe = tous.find((m) => m.name === 'Chloé')!;
+    expect(chloe).toMatchObject({ weightCenti: 50, familyId: null, removed: false, rev: 1, createdBy: mAlice, updatedBy: mAlice, deleted: false });
+    expect(chloe.periods).toEqual([{ from: '2026-07-12', to: '2026-07-18' }]);
+    const h = await historique(alice, g, chloe.id);
+    expect(h).toHaveLength(1);
+    expect(h[0]).toMatchObject({ action: 'create', coll: 'members', by: mAlice, before: null });
+
+    // Téléphone inscrit mais pas encore rattaché à un membre : aucune écriture.
+    const visiteur = tel('visiteur');
+    await rejoindre(visiteur, 'visiteur', inviteCode);
+    await assertFails(
+      ajouterMembre(visiteur, g, { memberId: mAlice, uid: 'visiteur' }, { name: 'X', weightCenti: 100, periods: [], order: 9 }),
+    );
+  });
+
+  it('refuse un membre invalide (nom vide, part négative ou trop grande)', async () => {
+    const { alice, g, mAlice } = await groupeAvecBruno();
+    const auteur = { memberId: mAlice, uid: 'alice' };
+    const n = { name: 'Z', weightCenti: 100, periods: [], order: 5 };
+    await assertFails(ajouterMembre(alice, g, auteur, { ...n, name: '' }));
+    await assertFails(ajouterMembre(alice, g, auteur, { ...n, weightCenti: -1 }));
+    await assertFails(ajouterMembre(alice, g, auteur, { ...n, weightCenti: 1001 }));
+    await assertSucceeds(ajouterMembre(alice, g, auteur, { ...n, weightCenti: 0 }));
+  });
+
+  it('modification (nom, part, périodes) : rev + 1, historique avant/après', async () => {
+    const { bruno, g, mAlice, mBruno } = await groupeAvecBruno();
+    const auteur = { memberId: mBruno, uid: 'bruno' };
+    const avant = await lireMembre(bruno, g, mAlice);
+    await assertSucceeds(
+      modifierMembre(bruno, g, auteur, avant, { name: 'Alice M.', weightCenti: 150, periods: [{ from: '2026-07-01', to: '2026-07-10' }] }),
+    );
+    const apres = await lireMembre(bruno, g, mAlice);
+    expect(apres).toMatchObject({ name: 'Alice M.', weightCenti: 150, rev: avant.rev + 1, updatedBy: mBruno });
+    const h = (await historique(bruno, g, mAlice)).find((x) => x.action === 'update')!;
+    expect(h.before.name).toBe('Alice');
+    expect(h.after.name).toBe('Alice M.');
+    expect(h.baseRev).toBe(avant.rev);
+  });
+
+  it('retrait d’un membre : refusé à un non-organisateur, accepté à l’organisateur (et rétablissement)', async () => {
+    const { alice, bruno, g, mAlice, mBruno } = await groupeAvecBruno();
+    await assertFails(retirerMembre(bruno, g, { memberId: mBruno, uid: 'bruno' }, await lireMembre(bruno, g, mAlice)));
+    expect((await lireMembre(bruno, g, mAlice)).removed).toBe(false);
+    // Le refus n'a pas laissé d'historique (lot atomique).
+    expect((await historique(bruno, g, mAlice)).filter((h) => h.action !== 'create')).toHaveLength(0);
+
+    const auteur = { memberId: mAlice, uid: 'alice' };
+    await assertSucceeds(retirerMembre(alice, g, auteur, await lireMembre(alice, g, mBruno)));
+    expect((await lireMembre(alice, g, mBruno)).removed).toBe(true);
+    await assertSucceeds(retirerMembre(alice, g, auteur, await lireMembre(alice, g, mBruno), false));
+    expect((await lireMembre(alice, g, mBruno)).removed).toBe(false);
+  });
+
+  it('familles : création (membres rattachés dans le même lot), modification, suppression douce', async () => {
+    const { alice, bruno, g, mAlice, mBruno } = await groupeAvecBruno();
+    const auteur = { memberId: mBruno, uid: 'bruno' };
+    await ajouterMembre(alice, g, { memberId: mAlice, uid: 'alice' }, { name: 'Emma', weightCenti: 50, periods: [], order: 2 });
+    let tous = await lireTous(bruno, g);
+    const emma = tous.find((m) => m.name === 'Emma')!;
+
+    await assertSucceeds(creerFamille(bruno, g, auteur, { name: 'Martin', referentId: mAlice, memberIds: [mAlice, emma.id] }, tous));
+    const familles = (await getDocs(collection(bruno, 'groups', g, 'families'))).docs.map((d) => ({ ...d.data(), id: d.id }) as unknown as Famille);
+    expect(familles).toHaveLength(1);
+    const f = familles[0]!;
+    expect(f).toMatchObject({ name: 'Martin', referentId: mAlice, rev: 1, deleted: false, createdBy: mBruno });
+    tous = await lireTous(bruno, g);
+    expect(tous.filter((m) => m.familyId === f.id).map((m) => m.id).sort()).toEqual([mAlice, emma.id].sort());
+    expect((await historique(bruno, g, f.id))[0]).toMatchObject({ action: 'create', coll: 'families' });
+
+    // Renommer, changer de référent, retirer Alice de la famille.
+    await assertSucceeds(modifierFamille(bruno, g, auteur, f, { name: 'Les Martin', referentId: emma.id, memberIds: [emma.id] }, tous));
+    tous = await lireTous(bruno, g);
+    expect(tous.find((m) => m.id === mAlice)!.familyId).toBeNull();
+    expect(tous.find((m) => m.id === emma.id)!.familyId).toBe(f.id);
+    const f2 = { ...(await getDoc(doc(bruno, 'groups', g, 'families', f.id))).data(), id: f.id } as unknown as Famille;
+    expect(f2).toMatchObject({ name: 'Les Martin', referentId: emma.id, rev: 2 });
+
+    // Un membre = une seule famille.
+    expect(() => creerFamille(bruno, g, auteur, { name: 'Autre', referentId: emma.id, memberIds: [emma.id] }, tous)).toThrow('déjà');
+    // Référent hors famille / famille vide : refusé côté application.
+    expect(() => creerFamille(bruno, g, auteur, { name: 'X', referentId: mBruno, memberIds: [mAlice] }, tous)).toThrow('référent');
+
+    // Suppression douce : détache les membres.
+    await assertSucceeds(supprimerFamille(bruno, g, auteur, f2, tous));
+    const f3 = (await getDoc(doc(bruno, 'groups', g, 'families', f.id))).data()!;
+    expect(f3).toMatchObject({ deleted: true, deletedBy: mBruno, rev: 3 });
+    expect((await lireTous(bruno, g)).every((m) => m.familyId === null)).toBe(true);
+  });
+
+  it('famille de 20 membres : un seul lot (40 écritures) accepté malgré la limite des appels get', async () => {
+    const { alice, g, mAlice } = await groupeAvecBruno();
+    await admin(async (db) => {
+      for (let i = 0; i < 19; i++) {
+        await setDoc(doc(db, 'groups', g, 'members', `x${i}`), {
+          name: `M${i}`, weightCenti: 100, familyId: null, periods: [], removed: false, order: 10 + i,
+          ...champsCreation({ memberId: mAlice, uid: 'alice' }),
+        });
+      }
+    });
+    const tous = await lireTous(alice, g);
+    expect(tous).toHaveLength(21);
+    await assertSucceeds(
+      creerFamille(alice, g, { memberId: mAlice, uid: 'alice' }, { name: 'Tribu', referentId: mAlice, memberIds: tous.map((m) => m.id) }, tous),
+    );
+    expect((await lireTous(alice, g)).every((m) => m.familyId !== null)).toBe(true);
+  });
+
+  it('groupes réutilisables : création, renommage, membres, suppression douce', async () => {
+    const { alice, bruno, g, mAlice, mBruno } = await groupeAvecBruno();
+    const auteur = { memberId: mBruno, uid: 'bruno' };
+    await assertSucceeds(creerPreset(bruno, g, auteur, { name: 'Cuisiniers', memberIds: [mAlice] }));
+    const lire = async () =>
+      (await getDocs(collection(alice, 'groups', g, 'presets'))).docs.map((d) => ({ ...d.data(), id: d.id }) as unknown as Preset);
+    const p = (await lire())[0]!;
+    expect(p).toMatchObject({ name: 'Cuisiniers', memberIds: [mAlice], rev: 1, deleted: false });
+    await assertSucceeds(modifierPreset(bruno, g, auteur, p, { name: 'Équipe cuisine', memberIds: [mAlice, mBruno] }));
+    const p2 = (await lire())[0]!;
+    expect(p2).toMatchObject({ name: 'Équipe cuisine', memberIds: [mAlice, mBruno], rev: 2 });
+    await assertSucceeds(supprimerPreset(bruno, g, auteur, p2));
+    expect((await lire())[0]).toMatchObject({ deleted: true, deletedBy: mBruno, rev: 3 });
+    expect((await historique(alice, g, p.id)).map((h) => h.action).sort()).toEqual(['create', 'delete', 'update']);
+  });
+
+  it('groupe clos : ajout de membre, famille et groupe réutilisable refusés', async () => {
+    const { alice, g, mAlice } = await groupeAvecBruno();
+    const auteur = { memberId: mAlice, uid: 'alice' };
+    const tous = await lireTous(alice, g);
+    await admin((db) => updateDoc(doc(db, 'groups', g), { status: 'clos' }));
+    await assertFails(ajouterMembre(alice, g, auteur, { name: 'Z', weightCenti: 100, periods: [], order: 5 }));
+    await assertFails(creerFamille(alice, g, auteur, { name: 'F', referentId: mAlice, memberIds: [mAlice] }, tous));
+    await assertFails(creerPreset(alice, g, auteur, { name: 'P', memberIds: [mAlice] }));
+  });
+
+  it('présence d’un téléphone : lecture du code refusée = a un téléphone ; code absent = sans téléphone', async () => {
+    const { alice, bruno, g, mAlice, mBruno } = await groupeAvecBruno();
+    await ajouterMembre(alice, g, { memberId: mAlice, uid: 'alice' }, { name: 'Chloé', weightCenti: 100, periods: [], order: 2 });
+    const chloe = (await lireTous(alice, g)).find((m) => m.name === 'Chloé')!;
+    expect(await aUnTelephone(bruno, g, mAlice)).toBe(true);
+    expect(await aUnTelephone(bruno, g, mBruno)).toBe(true);
+    expect(await aUnTelephone(bruno, g, chloe.id)).toBe(false);
+    // Un non-membre ne sait rien (refus aussi, mais il n'a de toute façon accès à rien d'autre).
+    await assertFails(getDoc(doc(anonyme(), 'groups', g, 'pins', chloe.id)));
   });
 });

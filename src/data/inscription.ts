@@ -17,6 +17,7 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 import { genererCodeInvitation, hacherPin } from './codes';
+import { aujourdhui } from './dates';
 import { ajouterAuLot, champsCreation, type Auteur } from './write';
 
 /** Erreur avec un message prêt à afficher. */
@@ -61,7 +62,8 @@ export function nouveauMembre(nom: string, weightCenti: number, order: number, a
     name: nom.trim(),
     weightCenti,
     familyId: null,
-    periods: [],
+    // Présent dès aujourd'hui, sans date de départ (modifiable dans l'écran Membres).
+    periods: [{ from: aujourdhui(), to: null }],
     removed: false,
     order,
     ...champsCreation(auteur),

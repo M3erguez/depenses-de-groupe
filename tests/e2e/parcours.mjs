@@ -132,6 +132,99 @@ try {
     await A.page.getByText('Bruno').waitFor();
   });
 
+  // ---------------------------------------------------------------- étape 3 : membres
+  const ajd = new Date();
+  const jourMois = `${String(ajd.getDate()).padStart(2, '0')}/${String(ajd.getMonth() + 1).padStart(2, '0')}`;
+  const carte = (page, nom) => page.getByRole('list', { name: 'Membres', exact: true }).getByRole('listitem').filter({ hasText: nom });
+
+  await verifier('A ouvre « Membres » : parts, présence, « a un téléphone »', async () => {
+    await A.page.getByRole('link', { name: 'Gérer les membres' }).click();
+    await A.page.getByRole('tab', { name: 'Membres' }).waitFor();
+    const alice = carte(A.page, 'Alice');
+    await alice.getByText(`présent depuis le ${jourMois}`).waitFor();
+    await alice.getByText('1 part', { exact: true }).waitFor();
+    await alice.getByText('a un téléphone').waitFor();
+    await carte(A.page, 'Bruno').getByText('a un téléphone').waitFor();
+    await A.page.screenshot({ path: `${CAPTURES}/11-membres.png` });
+  });
+
+  await verifier('A ajoute Chloé (0.5 part, sans téléphone) ; B la voit en temps réel', async () => {
+    await A.page.getByRole('button', { name: 'Ajouter un membre' }).click();
+    await A.page.getByLabel('Nom', { exact: true }).fill('Chloé');
+    await A.page.getByLabel('Part par défaut').fill('0.5');
+    assert.equal(await A.page.getByLabel('Date d’arrivée').inputValue(), `${ajd.getFullYear()}-${String(ajd.getMonth() + 1).padStart(2, '0')}-${String(ajd.getDate()).padStart(2, '0')}`);
+    await A.page.screenshot({ path: `${CAPTURES}/12-ajout-membre.png` });
+    await A.page.getByRole('button', { name: 'Ajouter', exact: true }).click();
+    const chloe = carte(A.page, 'Chloé');
+    await chloe.getByText('0,5 part').waitFor();
+    await chloe.getByText(`présent depuis le ${jourMois}`).waitFor();
+    await chloe.getByText('sans téléphone').waitFor();
+    await B.page.getByText('Chloé').waitFor();
+  });
+
+  await verifier('A crée la famille « Martin » (Alice référente, avec Chloé)', async () => {
+    await A.page.getByRole('tab', { name: 'Familles' }).click();
+    await A.page.getByRole('button', { name: 'Créer une famille' }).click();
+    await A.page.getByLabel('Nom de la famille').fill('Martin');
+    await A.page.getByRole('checkbox', { name: 'Alice' }).check();
+    await A.page.getByRole('checkbox', { name: 'Chloé' }).check();
+    assert.equal(await A.page.getByLabel('Référent').inputValue().then((v) => v.length > 0), true);
+    await A.page.screenshot({ path: `${CAPTURES}/13-famille.png` });
+    await A.page.getByRole('button', { name: 'Créer la famille' }).click();
+    const fam = A.page.getByRole('list', { name: 'Familles' }).getByRole('listitem').filter({ hasText: 'Martin' });
+    await fam.getByText('Alice, Chloé').waitFor();
+    await fam.getByText('Référent : Alice').waitFor();
+    await A.page.getByRole('tab', { name: 'Membres' }).click();
+    await carte(A.page, 'Chloé').getByText('Famille Martin').waitFor();
+  });
+
+  await verifier('A marque Chloé comme partie', async () => {
+    await carte(A.page, 'Chloé').click();
+    await A.page.getByRole('button', { name: 'Marquer comme parti' }).click();
+    await carte(A.page, 'Chloé').getByText(`parti le ${jourMois}`).waitFor();
+  });
+
+  await verifier('A réactive Chloé (nouvelle période)', async () => {
+    await carte(A.page, 'Chloé').click();
+    await A.page.getByRole('button', { name: 'Réactiver' }).click();
+    await carte(A.page, 'Chloé').getByText('présent depuis le').waitFor();
+  });
+
+  await verifier('B (non organisateur) ne voit pas « Retirer ce membre »', async () => {
+    await B.page.getByRole('link', { name: 'Gérer les membres' }).click();
+    await carte(B.page, 'Chloé').click();
+    await B.page.getByRole('button', { name: 'Enregistrer' }).waitFor();
+    assert.equal(await B.page.getByRole('button', { name: 'Retirer ce membre' }).count(), 0);
+    await B.page.getByRole('button', { name: 'Annuler' }).click();
+  });
+
+  await verifier('hors ligne : A ajoute Dina sans attendre le serveur, elle est envoyée au retour du réseau', async () => {
+    await A.ctx.setOffline(true);
+    await A.page.getByRole('button', { name: 'Ajouter un membre' }).click();
+    await A.page.getByLabel('Nom', { exact: true }).fill('Dina');
+    await A.page.getByRole('button', { name: 'Ajouter', exact: true }).click();
+    await carte(A.page, 'Dina').waitFor();
+    await A.page.screenshot({ path: `${CAPTURES}/14-membre-hors-ligne.png` });
+    await A.ctx.setOffline(false);
+    const t0 = Date.now();
+    for (;;) {
+      const liste = await adminFs(`groups/${g}/members`);
+      if (liste.documents.some((d) => d.fields.name.stringValue === 'Dina')) break;
+      assert.ok(Date.now() - t0 < 30000, 'Dina jamais synchronisée');
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  });
+
+  await verifier('A (organisateur) retire Chloé : elle passe dans « Membres retirés » (grisée)', async () => {
+    await carte(A.page, 'Chloé').click();
+    await A.page.getByRole('button', { name: 'Retirer ce membre' }).click();
+    await A.page.getByRole('button', { name: 'Confirmer le retrait' }).click();
+    await A.page.getByText('Membres retirés (1)').click();
+    await A.page.getByRole('list', { name: 'Membres retirés' }).getByText('Chloé').waitFor();
+    assert.equal(await carte(A.page, 'Chloé').count(), 0);
+    await A.page.screenshot({ path: `${CAPTURES}/15-membres-retires.png` });
+  });
+
   // ---------------------------------------------------------------- téléphone C : 2e téléphone d'Alice
   const C = await nouveauTelephone();
   await verifier('C (2e téléphone d’Alice) : code incorrect refusé puis code correct accepté', async () => {
