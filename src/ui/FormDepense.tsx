@@ -1,33 +1,29 @@
 import { useMemo, useState } from 'preact/hooks';
 import { useLocation } from 'wouter-preact';
-import { formatEuros, POT } from '../calc';
+import { computeBalances, formatEuros, POT } from '../calc';
 import { db } from '../data/firebase';
 import { aujourdhui } from '../data/dates';
+import { ajusterALaCagnotte, controleCaisseDepense, texteProposition } from '../data/cagnotte';
 import {
   ajouterPayeur,
   apercu,
-  avertissementPresence,
-  basculerBenef,
   categoriesEffectives,
   changerDate,
   changerMontantPayeur,
-  changerPart,
   changerPayeur,
   etatDepuisOperation,
   etatNouvelleDepense,
-  idsFamille,
   messageEcartPayeurs,
   optionsPayeurs,
   repartirPayeurs,
   retirerPayeur,
-  selectionnerMembres,
-  selectionnerPresents,
   verifierDepense,
   type EtatDepense,
   type Operation,
 } from '../data/depenses';
 import { messageRefus } from '../data/membres';
 import { creerDepense, modifierDepense, nouvelIdOperation, supprimerDepense } from '../data/operations';
+import { ChoixBeneficiaires } from './ChoixBeneficiaires';
 import { lancer } from './ecriture';
 import { BadgeConflit, useConflitsDepenses } from './Historique';
 import { PageGroupe, type DonneesGroupe } from './PageGroupe';
@@ -48,8 +44,10 @@ function Formulaire({ d, existante }: { d: DonneesGroupe; existante: Operation |
   const partsApercu = useMemo(() => apercu(etat, opId), [etat, opId]);
   const ecart = messageEcartPayeurs(etat);
   const options = optionsPayeurs(membres, etat);
-  const alertePresence = avertissementPresence(membres, etat.date);
-  const retraites = new Set(membres.filter((m) => m.removed).map((m) => m.id));
+  const entree = useMemo(() => ({ members: membres, families: familles, operations: d.operations }), [membres, familles, d.operations]);
+  const controle = useMemo(() => controleCaisseDepense(entree, opId, etat), [entree, opId, etat]);
+  const caisse = useMemo(() => computeBalances(entree, { excludeOperationIds: [opId] }).caisseCents, [entree, opId]);
+  const nomMoi = moi ? nomDe(moi) : '';
   const retour = () => naviguer(`/groupe/${g}`);
   const conflit = useConflitsDepenses(g).get(opId);
 
@@ -59,6 +57,10 @@ function Formulaire({ d, existante }: { d: DonneesGroupe; existante: Operation |
     const r = verifierDepense(etat, membres);
     if (!r.ok) {
       setErreurs(r.erreurs);
+      return;
+    }
+    if (!controle.ok) {
+      setErreurs(['La cagnotte ne peut pas devenir négative : corrigez la part payée par la cagnotte.']);
       return;
     }
     setErreurs([]);
@@ -145,65 +147,32 @@ function Formulaire({ d, existante }: { d: DonneesGroupe; existante: Operation |
             {ecart}
           </p>
         )}
-      </fieldset>
-
-      <fieldset class="choix-membres">
-        <legend>Pour qui</legend>
-        <div class="puces">
-          <button type="button" class="puce" onClick={() => maj((s) => selectionnerPresents(s, membres))}>
-            Tous les présents
-          </button>
-          {familles.map((f) => (
-            <button key={f.id} type="button" class="puce" onClick={() => maj((s) => selectionnerMembres(s, idsFamille(f.id, membres, s)))}>
-              {f.name}
-            </button>
-          ))}
-          {presets.map((p) => (
-            <button key={p.id} type="button" class="puce" onClick={() => maj((s) => selectionnerMembres(s, p.memberIds))}>
-              {p.name}
-            </button>
-          ))}
-          <button type="button" class="puce" onClick={() => maj((s) => selectionnerMembres(s, []))}>
-            Personne
-          </button>
-        </div>
-        <p class="discret">Pour une seule personne : touchez « Personne », puis cochez-la.</p>
-        {alertePresence && (
-          <p class="avertissement" role="status">
-            {alertePresence}
+        {etat.payeurs.some((p) => p.who === POT) && controle.ok && (
+          <p class="discret" data-testid="caisse-disponible">
+            Dans la cagnotte : {formatEuros(Math.max(0, caisse))}
           </p>
         )}
-        {etat.benefs.map((l) => (
-          <div class="ligne-benef" key={l.memberId}>
-            <label class="choix-membre">
-              <input
-                type="checkbox"
-                checked={l.coche}
-                onChange={(e) => maj((s) => basculerBenef(s, l.memberId, e.currentTarget.checked))}
-              />
-              <span>
-                {nomDe(l.memberId)}
-                {retraites.has(l.memberId) && <span class="discret"> (retiré)</span>}
-              </span>
-            </label>
-            {l.coche && (
-              <>
-                <input
-                  class="champ-part"
-                  aria-label={`Part de ${nomDe(l.memberId)}`}
-                  value={l.part}
-                  inputMode="decimal"
-                  autocomplete="off"
-                  onInput={(e) => maj((s) => changerPart(s, l.memberId, e.currentTarget.value))}
-                />
-                <span class="apercu-montant" data-testid={`apercu-${nomDe(l.memberId)}`}>
-                  {partsApercu && partsApercu[l.memberId] !== undefined ? formatEuros(partsApercu[l.memberId]!) : '—'}
-                </span>
-              </>
+        {!controle.ok && (
+          <div class="avertissement" role="alert" data-testid="avertissement-caisse">
+            <p>{controle.message}.</p>
+            {moi && texteProposition(controle, nomMoi) && (
+              <button type="button" class="puce" onClick={() => maj((s) => ajusterALaCagnotte(s, controle, moi))}>
+                {texteProposition(controle, nomMoi)}
+              </button>
             )}
           </div>
-        ))}
+        )}
       </fieldset>
+
+      <ChoixBeneficiaires
+        etat={etat}
+        maj={maj}
+        membres={membres}
+        familles={familles}
+        presets={presets}
+        apercu={partsApercu}
+        aide="Pour une seule personne : touchez « Personne », puis cochez-la."
+      />
 
       <label>
         Libellé (facultatif)

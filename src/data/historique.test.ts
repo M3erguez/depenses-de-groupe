@@ -70,7 +70,7 @@ describe('formatage des lignes d’historique', () => {
   it('dépense sans libellé : nom de la catégorie, sinon « Dépense »', () => {
     expect(actionEnClair(entree({ action: 'create', after: { ...depense, label: '' } }), ctx)).toMatch(/^a ajouté la dépense Courses/);
     expect(actionEnClair(entree({ action: 'create', after: { ...depense, label: '', categoryId: null } }), ctx)).toMatch(/^a ajouté la dépense Dépense/);
-    expect(actionEnClair(entree({ action: 'create', after: { ...depense, type: 'transfert' } }), ctx)).toMatch(/^a ajouté l’opération Courses/);
+    expect(actionEnClair(entree({ action: 'create', after: { ...depense, type: 'transfert', from: 'A', to: 'B', subtype: 'pret' } }), ctx)).toMatch(/^a ajouté le prêt d’Alice à Bruno/);
   });
   it('membres : ajout, retrait, rétablissement, part, présence, famille', () => {
     const m = { name: 'Chloé', weightCenti: 100, familyId: null, periods: [{ from: '2025-07-01', to: null }], removed: false };

@@ -169,5 +169,32 @@ li.nouveau .ligne-depense { background: color-mix(in srgb, var(--accent) 9%, tra
 .bouton.petit { min-height: 44px; padding: 0.5rem 0.9rem; }
 button.retour { background: none; border: 0; font: inherit; font-weight: 600; cursor: pointer; }
 .lien-historique { align-self: flex-end; padding: 0.25rem 0; }
-/* Quatre onglets en bas tiennent sur 360 px ; au-delà (étape 6), la barre défile. */
-.onglet-bas { flex: 1 1 0; min-width: 4.6rem; padding: 0 0.35rem; font-size: 0.92rem; }
+/* Cinq onglets en bas (icône + libellé court) tiennent sur 360 px : 72 px chacun. */
+.barre-onglets { gap: 0.15rem; padding-left: 0.25rem; padding-right: 0.25rem; }
+.onglet-bas { position: relative; flex: 1 1 0; min-width: 0; flex-direction: column; gap: 0; padding: 0.15rem 0.1rem; font-size: 0.72rem; line-height: 1.2; text-align: center; }
+.icone-onglet { font-size: 1.15rem; line-height: 1.2; }
+.onglet-bas.alerte { color: #b3261e; }
+.onglet-bas.alerte[aria-current='page'] { color: #fff; background: #b3261e; }
+.point-alerte { position: absolute; top: 4px; right: 22%; width: 0.7rem; height: 0.7rem; border-radius: 50%; background: #d93025; border: 2px solid var(--carte); }
+
+/* Étape 6 : cagnotte et transferts */
+.boutons-ajout { display: flex; gap: 0.5rem; }
+.boutons-ajout .bouton:first-child { flex: 3; }
+.boutons-ajout .bouton.secondaire { flex: 2; }
+.titre-formulaire { font-size: 1.2rem; margin: 0; }
+.caisse { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; text-align: center; }
+.caisse-montant { font-size: 2.4rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.caisse-montant.negative { color: #b3261e; }
+.porteur { display: flex; flex-direction: column; gap: 0.25rem; width: 100%; margin-top: 0.5rem; text-align: left; }
+.montant.entree { color: #1b7a4f; }
+.montant.sortie { color: #b3261e; }
+.avertissement p { margin: 0 0 0.4rem; }
+.puce.choisie { background: var(--accent); color: #fff; }
+.apercu-transfert { margin: 0; font-weight: 600; }
+li.transfert .ligne-depense { border-left: 3px dashed var(--accent); background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.badge-type { display: inline-block; font-size: 0.78rem; font-weight: 600; color: var(--accent); border: 1px solid var(--accent); border-radius: 999px; padding: 0 0.5rem; }
+.carte-cagnotte { display: flex; flex-direction: column; gap: 0.25rem; }
+.bouton-fait { align-self: flex-start; }
+.confirmation { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.25rem; }
+.confirmation .actions-ligne { justify-content: flex-start; }
+@media (prefers-color-scheme: dark) { .montant.entree { color: #6fd9a8; } .montant.sortie, .caisse-montant.negative, .onglet-bas.alerte { color: #ffb4ab; } }

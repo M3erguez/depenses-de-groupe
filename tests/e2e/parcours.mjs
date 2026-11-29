@@ -683,6 +683,288 @@ try {
     await A.page.getByTestId('version').filter({ hasText: 'Bruno a ajouté le membre Bruno' }).waitFor();
   });
 
+  // ---------------------------------------------------------------- étape 6 : cagnotte et transferts (cas B2, B3, B5)
+  const onglet = (page, nom) => page.getByRole('link', { name: nom, exact: true }).click();
+  const caisse = async (page) => {
+    await page.getByTestId('caisse').filter({ hasNotText: '…' }).waitFor();
+    return normaliser(await page.getByTestId('caisse').textContent());
+  };
+  const ligneMouvement = (page, texte) => page.getByTestId('mouvement').filter({ hasText: texte });
+  const ligneTransfert = (page, texte) => page.getByTestId('transfert').filter({ hasText: texte });
+  let gB2 = '';
+
+  await verifier('A crée « Cas B2 » avec Bruno et Chloé (1 part chacun)', async () => {
+    await A.page.goto(BASE);
+    await A.page.getByRole('link', { name: 'Créer un groupe' }).click();
+    await A.page.getByLabel('Nom du séjour').fill('Cas B2');
+    await A.page.getByLabel('Votre nom').fill('Alice');
+    await A.page.getByLabel('Choisissez votre code à 4 chiffres').fill('1234');
+    await A.page.getByLabel('Confirmez le code').fill('1234');
+    await A.page.getByRole('button', { name: 'Créer le groupe' }).click();
+    await A.page.getByRole('heading', { name: 'Cas B2' }).waitFor();
+    gB2 = new URL(A.page.url()).hash.split('/')[2];
+    await ouvrirMembres(A.page);
+    for (const nom of ['Bruno', 'Chloé']) {
+      await A.page.getByRole('button', { name: 'Ajouter un membre' }).click();
+      await A.page.getByLabel('Nom', { exact: true }).fill(nom);
+      await A.page.getByLabel('Part par défaut').fill('1');
+      await A.page.getByRole('button', { name: 'Ajouter', exact: true }).click();
+      await carte(A.page, nom).waitFor();
+    }
+  });
+
+  await verifier('cinq onglets (icône + libellé) tiennent sur un écran de 360 px', async () => {
+    await A.page.setViewportSize({ width: 360, height: 740 });
+    await onglet(A.page, 'Dépenses');
+    await A.page.getByText('Aucune dépense pour l’instant.').waitFor();
+    const noms = await A.page.locator('nav.barre-onglets a').evaluateAll((l) => l.map((a) => a.querySelector('span:nth-of-type(2)').textContent.trim()));
+    assert.deepEqual(noms, ['Dépenses', 'Soldes', 'Cagnotte', 'Membres', 'Historique']);
+    const mesures = await A.page.locator('nav.barre-onglets').evaluate((nav) => ({
+      defile: nav.scrollWidth > nav.clientWidth,
+      largeur: nav.clientWidth,
+      liens: [...nav.querySelectorAll('a')].map((a) => {
+        const r = a.getBoundingClientRect();
+        const texte = a.querySelector('span:nth-of-type(2)');
+        return { gauche: Math.round(r.left), droite: Math.round(r.right), coupe: texte.scrollWidth > a.clientWidth };
+      }),
+    }));
+    assert.equal(mesures.defile, false, 'la barre ne défile pas');
+    assert.equal(mesures.largeur, 360);
+    for (const l of mesures.liens) {
+      assert.ok(l.gauche >= 0 && l.droite <= 360, `onglet dans l’écran (${l.gauche}-${l.droite})`);
+      assert.equal(l.coupe, false, 'libellé non coupé');
+    }
+    await A.page.screenshot({ path: `${CAPTURES}/26-onglets-360.png` });
+    await A.page.setViewportSize({ width: 390, height: 844 });
+  });
+
+  await verifier('onglet Cagnotte : caisse à 0,00 €, trois actions, aucun mouvement', async () => {
+    await onglet(A.page, 'Cagnotte');
+    assert.equal(await caisse(A.page), '0,00 €');
+    for (const a of ['Verser dans la cagnotte', 'Ajouter de l’argent sans provenance', 'Sortir de l’argent']) {
+      await A.page.getByRole('link', { name: a, exact: true }).waitFor();
+    }
+    await A.page.getByText('Aucun mouvement pour l’instant.').waitFor();
+    assert.equal(await A.page.getByTestId('alerte-cagnotte').count(), 0);
+  });
+
+  await verifier('B2 : Alice verse 50 € (défaut : moi), Bruno verse 50 €, apport de 9 € pour tous : caisse 109,00 €', async () => {
+    await A.page.getByRole('link', { name: 'Verser dans la cagnotte', exact: true }).click();
+    assert.equal(await A.page.getByLabel('Versé par').evaluate((s) => s.selectedOptions[0].textContent), 'Alice');
+    await A.page.getByLabel('Montant (€)').fill('50');
+    await A.page.getByRole('button', { name: 'Enregistrer' }).click();
+    await ligneMouvement(A.page, 'Versement d’Alice').waitFor();
+    await A.page.getByRole('link', { name: 'Verser dans la cagnotte', exact: true }).click();
+    await A.page.getByLabel('Versé par').selectOption({ label: 'Bruno' });
+    await A.page.getByLabel('Montant (€)').fill('50');
+    await A.page.getByRole('button', { name: 'Enregistrer' }).click();
+    await ligneMouvement(A.page, 'Versement de Bruno').waitFor();
+    await A.page.getByRole('link', { name: 'Ajouter de l’argent sans provenance', exact: true }).click();
+    for (const nom of ['Alice', 'Bruno', 'Chloé']) assert.equal(await A.page.getByRole('checkbox', { name: nom }).isChecked(), true);
+    await A.page.getByLabel('Montant (€)').fill('9');
+    assert.equal(normaliser(await A.page.getByTestId('apercu-Chloé').textContent()), '3,00 €');
+    await A.page.getByRole('button', { name: 'Enregistrer' }).click();
+    const apport = ligneMouvement(A.page, 'Apport sans provenance');
+    await apport.waitFor();
+    assert.match(normaliser(await apport.innerText()), /Apport sans provenance \+9,00 € pour 3 personnes/);
+    assert.equal(await caisse(A.page), '109,00 €');
+    const v = ligneMouvement(A.page, 'Versement d’Alice');
+    assert.match(normaliser(await v.innerText()), /\+50,00 €/);
+  });
+
+  await verifier('B2 : la cagnotte paie 60 € « Courses » pour tous : caisse 49,00 €', async () => {
+    await onglet(A.page, 'Dépenses');
+    await A.page.getByRole('link', { name: '+ Dépense' }).click();
+    await A.page.getByLabel('Montant (€)').fill('60');
+    await A.page.getByLabel('Payeur 1').selectOption({ label: 'Cagnotte' });
+    await A.page.getByTestId('caisse-disponible').getByText(/Dans la cagnotte : 109,00/).waitFor();
+    assert.equal(await A.page.getByTestId('avertissement-caisse').count(), 0);
+    await A.page.getByLabel('Libellé (facultatif)').fill('Courses');
+    await A.page.getByRole('button', { name: 'Enregistrer' }).click();
+    const l = ligneDepense(A.page, 'Courses');
+    await l.waitFor();
+    assert.match(normaliser(await l.innerText()), /Courses 60,00 € payé par la cagnotte · pour 3 personnes/);
+    await onglet(A.page, 'Cagnotte');
+    assert.equal(await caisse(A.page), '49,00 €');
+    const m = ligneMouvement(A.page, 'Courses');
+    assert.match(normaliser(await m.innerText()), /Courses [-−]60,00 € payé par la cagnotte/);
+    await A.page.screenshot({ path: `${CAPTURES}/27-cagnotte.png`, fullPage: true });
+  });
+
+  await verifier('B2 : sans porteur désigné, « Soldes » demande de désigner qui tient la cagnotte (pas de plan)', async () => {
+    await onglet(A.page, 'Soldes');
+    await A.page.getByTestId('sans-porteur').getByText('Désignez la personne qui tient la cagnotte pour calculer les virements.').waitFor();
+    assert.equal(await A.page.getByTestId('virement').count(), 0);
+    await A.page.getByTestId('soldes-cagnotte').getByText(/^Cagnotte : 49,00/).waitFor();
+    await A.page.screenshot({ path: `${CAPTURES}/28-soldes-sans-porteur.png`, fullPage: true });
+  });
+
+  await verifier('B2 : Alice tient la cagnotte ; plan provisoire Chloé → Bruno 17,00 € et Alice → Bruno 16,00 €', async () => {
+    await onglet(A.page, 'Cagnotte');
+    await A.page.getByLabel('Cagnotte tenue par').selectOption({ label: 'Alice' });
+    await attendreServeur('porteur jamais enregistré', async () => (await adminFs(`groups/${gB2}`)).fields.potHolderId?.stringValue?.length > 0);
+    await onglet(A.page, 'Soldes');
+    await A.page.getByTestId('soldes-cagnotte').getByText(/Cagnotte : 49,00\s€ tenus par Alice/).waitFor();
+    await A.page.getByTestId('virement').first().waitFor();
+    assert.equal(await A.page.getByTestId('virement').count(), 2);
+    const textes = (await A.page.getByTestId('virement').locator('.virement-texte').allTextContents()).map(normaliser).sort();
+    assert.deepEqual(textes, ['Alice → Bruno 16,00 €', 'Chloé → Bruno 17,00 €']);
+    const solde = async (nom) => normaliser(await A.page.getByTestId('solde-membre').filter({ hasText: nom }).innerText());
+    assert.match(await solde('Alice'), /Alice \(moi\) doit 16,00 €/);
+    assert.match(await solde('Bruno'), /Bruno doit recevoir 33,00 €/);
+    assert.match(await solde('Chloé'), /Chloé doit 17,00 €/);
+    await A.page.screenshot({ path: `${CAPTURES}/29-soldes-cagnotte.png`, fullPage: true });
+  });
+
+  await verifier('B2 : « Fait » sur Chloé → Bruno (confirmation) crée un règlement ; le plan se recalcule', async () => {
+    const v = A.page.getByTestId('virement').filter({ hasText: 'Chloé → Bruno 17,00' });
+    await v.getByRole('button', { name: 'Fait', exact: true }).click();
+    await v.getByText(/Confirmer : Chloé a bien payé 17,00\s€ à Bruno/).waitFor();
+    await A.page.screenshot({ path: `${CAPTURES}/30-confirmer-fait.png` });
+    await v.getByRole('button', { name: 'Oui, c’est fait' }).click();
+    await A.page.getByTestId('virement').filter({ hasText: 'Chloé' }).waitFor({ state: 'detached' });
+    assert.equal(await A.page.getByTestId('virement').count(), 1);
+    assert.equal(normaliser(await A.page.getByTestId('virement').locator('.virement-texte').textContent()), 'Alice → Bruno 16,00 €');
+    await attendreServeur('règlement jamais synchronisé', async () => (await opsServeur(gB2)).some((d) => d.fields.subtype?.stringValue === 'reglement'));
+    const r = (await opsServeur(gB2)).find((d) => d.fields.subtype?.stringValue === 'reglement');
+    assert.equal(r.fields.type.stringValue, 'transfert');
+    assert.equal(r.fields.amountCents.integerValue, '1700');
+    await onglet(A.page, 'Dépenses');
+    const lt = ligneTransfert(A.page, 'Chloé règle 17,00 € à Bruno');
+    await lt.waitFor();
+    await lt.getByText('Règlement', { exact: true }).waitFor();
+    assert.equal(normaliser(await euros(A.page, 'total-montant').textContent()), '60,00 €', 'les transferts ne comptent pas dans le total du séjour');
+  });
+
+  await verifier('B3 : 60 € payés par la cagnotte alors qu’elle ne contient que 49,00 € : avertissement et proposition', async () => {
+    await A.page.getByRole('link', { name: '+ Dépense' }).click();
+    await A.page.getByLabel('Montant (€)').fill('60');
+    await A.page.getByLabel('Payeur 1').selectOption({ label: 'Cagnotte' });
+    const avert = A.page.getByTestId('avertissement-caisse');
+    await avert.getByText('La cagnotte ne contient que 49,00 €.').waitFor();
+    await A.page.getByLabel('Libellé (facultatif)').fill('Glaces');
+    await A.page.screenshot({ path: `${CAPTURES}/31-caisse-insuffisante.png`, fullPage: true });
+    // Enregistrement refusé tant que la caisse serait négative.
+    await A.page.getByRole('button', { name: 'Enregistrer' }).click();
+    await A.page.getByText('La cagnotte ne peut pas devenir négative').waitFor();
+    assert.equal(await A.page.getByTestId('depense').filter({ hasText: 'Glaces' }).count(), 0);
+    await avert.getByRole('button', { name: 'Mettre 49,00 € sur la cagnotte et 11,00 € sur Alice' }).click();
+    assert.equal(await avert.count(), 0, 'plus d’avertissement');
+    assert.equal(await A.page.getByLabel('Montant payé par la cagnotte').inputValue(), '49,00');
+    assert.equal(await A.page.getByLabel('Montant payé par Alice').inputValue(), '11,00');
+    await A.page.getByRole('button', { name: 'Enregistrer' }).click();
+    const l = ligneDepense(A.page, 'Glaces');
+    await l.waitFor();
+    assert.match(normaliser(await l.innerText()), /Glaces 60,00 € payé par la cagnotte et Alice/);
+    await onglet(A.page, 'Cagnotte');
+    assert.equal(await caisse(A.page), '0,00 €');
+  });
+
+  /** Texte de la liste des soldes, une fois les opérations chargées (Bruno n'est plus « à jour »). */
+  const soldesTexte = async (page) => {
+    await page.getByTestId('solde-membre').filter({ hasText: 'Bruno' }).filter({ hasNotText: 'à jour' }).waitFor();
+    return normaliser(await page.getByRole('list', { name: 'Soldes' }).innerText());
+  };
+  await verifier('B5 : prêt Alice → Bruno 20 € puis remboursement Bruno → Alice 20 € : soldes inchangés au final', async () => {
+    await onglet(A.page, 'Soldes');
+    const avant = await soldesTexte(A.page);
+    assert.match(avant, /Bruno doit 4,00\s€/);
+    await onglet(A.page, 'Dépenses');
+    await A.page.getByRole('link', { name: '+ Transfert' }).click();
+    await A.page.getByRole('button', { name: 'Prêt', exact: true }).waitFor();
+    assert.equal(await A.page.getByLabel('Qui donne').evaluate((s) => s.selectedOptions[0].textContent), 'Alice');
+    await A.page.getByLabel('Montant (€)').fill('20');
+    await A.page.getByRole('button', { name: 'Enregistrer' }).click();
+    await A.page.getByText('Choisissez qui reçoit.').waitFor();
+    await A.page.getByLabel('À qui').selectOption({ label: 'Bruno' });
+    await A.page.getByTestId('apercu-transfert').getByText('Alice donne 20,00 € à Bruno').waitFor();
+    await A.page.getByLabel('Libellé (facultatif)').fill('Essence');
+    await A.page.screenshot({ path: `${CAPTURES}/32-formulaire-transfert.png`, fullPage: true });
+    await A.page.getByRole('button', { name: 'Enregistrer' }).click();
+    const pret = ligneTransfert(A.page, 'Alice donne 20,00 € à Bruno');
+    await pret.waitFor();
+    await pret.getByText('Prêt', { exact: true }).waitFor();
+    assert.match(normaliser(await pret.innerText()), /Prêt Essence/);
+    assert.equal(await A.page.getByTestId('depense').filter({ hasText: 'Alice donne' }).count(), 0, 'présentation distincte d’une dépense');
+    await A.page.screenshot({ path: `${CAPTURES}/33-liste-transferts.png`, fullPage: true });
+    await onglet(A.page, 'Soldes');
+    const pendant = await soldesTexte(A.page);
+    assert.notEqual(pendant, avant);
+    assert.match(pendant, /Bruno doit 24,00\s€/);
+    await onglet(A.page, 'Dépenses');
+    await A.page.getByRole('link', { name: '+ Transfert' }).click();
+    await A.page.getByRole('button', { name: 'Remboursement', exact: true }).click();
+    await A.page.getByLabel('Qui rembourse').selectOption({ label: 'Bruno' });
+    await A.page.getByLabel('À qui').selectOption({ label: 'Alice' });
+    await A.page.getByLabel('Montant (€)').fill('20');
+    await A.page.getByRole('button', { name: 'Enregistrer' }).click();
+    const rembt = ligneTransfert(A.page, 'Bruno rembourse 20,00 € à Alice');
+    await rembt.waitFor();
+    await rembt.getByText('Remboursement', { exact: true }).waitFor();
+    await onglet(A.page, 'Soldes');
+    assert.equal(await soldesTexte(A.page), avant);
+  });
+
+  await verifier('historique : phrases claires pour le prêt, le remboursement, le versement et le règlement', async () => {
+    await ouvrirHistorique(A.page);
+    const lignes = A.page.getByTestId('ligne-historique');
+    await lignes.filter({ hasText: /^Alice a ajouté le prêt d’Alice à Bruno \(20,00.€\)/ }).waitFor();
+    await lignes.filter({ hasText: /^Alice a ajouté le remboursement de Bruno à Alice \(20,00.€\)/ }).waitFor();
+    await lignes.filter({ hasText: /^Alice a ajouté le versement de Bruno dans la cagnotte \(50,00.€\)/ }).waitFor();
+    await lignes.filter({ hasText: /^Alice a ajouté le règlement de Chloé à Bruno \(17,00.€\)/ }).waitFor();
+    await lignes.filter({ hasText: /^Alice a ajouté un apport sans provenance dans la cagnotte \(9,00.€\)/ }).waitFor();
+    await lignes.filter({ hasText: /^Alice a modifié le groupe Cas B2 \(porteur de la cagnotte : personne → Alice\)/ }).waitFor();
+    await A.page.screenshot({ path: `${CAPTURES}/34-historique-cagnotte.png`, fullPage: true });
+  });
+
+  await verifier('sortie : refusée au-delà de la caisse (« sortir seulement » = le disponible), puis acceptée', async () => {
+    await onglet(A.page, 'Cagnotte');
+    await A.page.getByRole('link', { name: 'Verser dans la cagnotte', exact: true }).click();
+    await A.page.getByLabel('Versé par').selectOption({ label: 'Chloé' });
+    await A.page.getByLabel('Montant (€)').fill('10');
+    await A.page.getByRole('button', { name: 'Enregistrer' }).click();
+    await ligneMouvement(A.page, 'Versement de Chloé').waitFor();
+    assert.equal(await caisse(A.page), '10,00 €');
+    await A.page.getByRole('link', { name: 'Sortir de l’argent', exact: true }).click();
+    await A.page.getByLabel('Remis à').selectOption({ label: 'Chloé' });
+    await A.page.getByLabel('Montant (€)').fill('20');
+    await A.page.getByTestId('avertissement-caisse').getByText('La cagnotte ne contient que 10,00 €.').waitFor();
+    await A.page.getByRole('button', { name: 'Enregistrer' }).click();
+    await A.page.getByText('La cagnotte ne peut pas devenir négative').waitFor();
+    await A.page.getByRole('button', { name: 'Sortir seulement 10,00 €' }).click();
+    assert.equal(await A.page.getByLabel('Montant (€)').inputValue(), '10,00');
+    await A.page.getByRole('button', { name: 'Enregistrer' }).click();
+    const s = ligneMouvement(A.page, 'Sortie vers Chloé');
+    await s.waitFor();
+    assert.match(normaliser(await s.innerText()), /[-−]10,00 €/);
+    assert.equal(await caisse(A.page), '0,00 €');
+  });
+
+  await verifier('alerte rouge : une modification concurrente rend la caisse négative (onglet Cagnotte, écran, Soldes)', async () => {
+    const membresB2 = (await adminFs(`groups/${gB2}/members`)).documents;
+    const idBruno = membresB2.find((d) => d.fields.name.stringValue === 'Bruno').name.split('/').pop();
+    const maintenant = new Date().toISOString();
+    const champs = {
+      type: { stringValue: 'sortie' }, amountCents: { integerValue: '500' }, date: { stringValue: '2026-11-29' },
+      label: { stringValue: '' }, categoryId: { nullValue: null }, payers: { arrayValue: {} }, beneficiaries: { arrayValue: {} },
+      from: { nullValue: null }, to: { stringValue: idBruno }, subtype: { nullValue: null }, hasReceipt: { booleanValue: false },
+      clientCreatedAt: { integerValue: String(Date.now()) }, rev: { integerValue: '1' }, deleted: { booleanValue: false },
+      createdBy: { stringValue: idBruno }, updatedBy: { stringValue: idBruno }, updatedByUid: { stringValue: 'bruno' },
+      createdAt: { timestampValue: maintenant }, updatedAt: { timestampValue: maintenant },
+    };
+    await adminFs(`groups/${gB2}/operations/concurrente`, { method: 'PATCH', body: JSON.stringify({ fields: champs }) });
+    await A.page.getByTestId('alerte-onglet').waitFor();
+    const alerte = A.page.getByTestId('alerte-cagnotte');
+    await alerte.waitFor();
+    assert.match(normaliser(await alerte.innerText()), /La cagnotte est négative \([-−]5,00 €\)/);
+    assert.match(await caisse(A.page), /^[-−]5,00 €$/);
+    await A.page.screenshot({ path: `${CAPTURES}/35-cagnotte-negative.png`, fullPage: true });
+    await onglet(A.page, 'Soldes');
+    await A.page.getByText(/La cagnotte est négative/).first().waitFor();
+    assert.equal(await A.page.getByTestId('virement').count(), 0);
+    await A.page.getByTestId('alerte-onglet').waitFor();
+  });
+
   console.log('\nParcours de bout en bout : tout est passé.');
 } catch (e) {
   console.error('\nÉCHEC :', e);

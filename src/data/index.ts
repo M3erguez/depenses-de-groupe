@@ -5,6 +5,7 @@ export * from './inscription';
 export * from './dates';
 export * from './membres';
 export * from './depenses';
+export * from './cagnotte';
 export * from './operations';
 export * from './historique';
 export * from './versions';

@@ -12,7 +12,8 @@ import {
 } from 'firebase/firestore';
 import { formatEuros } from '../calc';
 import { db, uid } from '../data/firebase';
-import { categoriesEffectives, libelleDepense } from '../data/depenses';
+import { nomOperation } from '../data/cagnotte';
+import { categoriesEffectives } from '../data/depenses';
 import {
   actionEnClair,
   autresAuteurs,
@@ -173,7 +174,7 @@ export function elementsSupprimes(d: DonneesGroupe): ElementSupprime[] {
   const out: ElementSupprime[] = [
     ...d.operations
       .filter((o) => o.deleted)
-      .map((o) => ({ coll: 'operations' as const, doc: o as DocLu, nom: libelleDepense(o, categories), montant: formatEuros(o.amountCents) })),
+      .map((o) => ({ coll: 'operations' as const, doc: o as DocLu, nom: nomOperation(o, categories, (id) => d.membres.find((m) => m.id === id)?.name ?? 'un membre'), montant: formatEuros(o.amountCents) })),
     ...d.toutesFamilles.filter((f) => f.deleted).map((f) => ({ coll: 'families' as const, doc: f as DocLu, nom: `Famille ${f.name}`, montant: null })),
     ...d.tousPresets.filter((p) => p.deleted).map((p) => ({ coll: 'presets' as const, doc: p as DocLu, nom: `Groupe réutilisable ${p.name}`, montant: null })),
   ].map((x) => ({ ...x, quand: enMs(x.doc.deletedAt) ?? enMs(x.doc.updatedAt), par: (x.doc.deletedBy as string | null) ?? null }));

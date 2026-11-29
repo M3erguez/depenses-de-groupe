@@ -62,3 +62,8 @@ export function modifierDepense(db: Firestore, g: string, auteur: Auteur, avant:
 export function supprimerDepense(db: Firestore, g: string, auteur: Auteur, avant: Operation): Promise<void> {
   return ecrire(db, g, auteur, [suppressionDouce('operations', avant, auteur)]);
 }
+
+/** Désigne (ou retire) la personne qui tient la cagnotte : `groups.potHolderId` (un membre peut le faire). */
+export function changerPorteur(db: Firestore, g: string, auteur: Auteur, groupe: GroupeLu, porteurId: string | null): Promise<void> {
+  return ecrire(db, g, auteur, [modificationAudit('groups', { ...groupe, id: g }, { potHolderId: porteurId }, auteur)]);
+}

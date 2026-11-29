@@ -60,7 +60,8 @@ import {
 } from '../src/data/membres';
 import { aujourdhui } from '../src/data/dates';
 import { CATEGORIES_PAR_DEFAUT, type DonneesDepense, type Operation } from '../src/data/depenses';
-import { creerDepense, modifierDepense, nouvelIdOperation, supprimerDepense } from '../src/data/operations';
+import { changerPorteur, creerDepense, modifierDepense, nouvelIdOperation, supprimerDepense } from '../src/data/operations';
+import { donneesReglement } from '../src/data/cagnotte';
 import { marquerVuServeur, restaurer, restaurerFamille, revenirAVersion } from '../src/data/versions';
 import { detecterConflits, type EntreeHistorique } from '../src/data/historique';
 
@@ -886,5 +887,79 @@ describe('étape 5 : historique, versions, corbeille, dernière visite', () => {
     const s = await assertSucceeds(getDocs(query(collection(bruno, 'groups', g, 'operations'), where('updatedAt', '>', avant))));
     expect(s.docs.map((x) => x.data().updatedByUid)).toEqual(['alice']);
     await assertFails(getDocs(query(collection(tel('etranger'), 'groups', g, 'operations'), where('updatedAt', '>', avant))));
+  });
+});
+
+describe('étape 6 : cagnotte et transferts', () => {
+  const base = (extra: Partial<DonneesDepense>): DonneesDepense => ({
+    type: 'versement', amountCents: 5000, date: aujourdhui(), label: '', categoryId: null,
+    payers: [], beneficiaries: [], from: null, to: null, subtype: null, ...extra,
+  });
+  const lireOps = async (db: Firestore, g: string) =>
+    (await getDocs(collection(db, 'groups', g, 'operations'))).docs.map((d) => ({ ...d.data(), id: d.id }) as unknown as Operation);
+
+  it('versement, apport, sortie, prêt, remboursement et règlement : acceptés pour un membre, avec historique', async () => {
+    const { alice, bruno, g, mAlice, mBruno } = await groupeAvecBruno();
+    const parBruno = { memberId: mBruno, uid: 'bruno' };
+    const cas: DonneesDepense[] = [
+      base({ type: 'versement', from: mBruno }),
+      base({ type: 'apport', amountCents: 900, beneficiaries: [{ memberId: mAlice, weightCenti: 100 }, { memberId: mBruno, weightCenti: 50 }] }),
+      base({ type: 'sortie', amountCents: 1000, to: mAlice }),
+      base({ type: 'transfert', subtype: 'pret', amountCents: 2000, from: mAlice, to: mBruno }),
+      base({ type: 'transfert', subtype: 'remboursement', amountCents: 2000, from: mBruno, to: mAlice }),
+      { ...donneesReglement({ fromMemberId: mBruno, toMemberId: mAlice, amountCents: 1700 }, aujourdhui()) },
+    ];
+    for (const c of cas) await assertSucceeds(creerDepense(bruno, g, parBruno, nouvelIdOperation(bruno, g), c));
+    const ops = await lireOps(alice, g);
+    expect(ops.map((o) => o.type).sort()).toEqual(['apport', 'sortie', 'transfert', 'transfert', 'transfert', 'versement']);
+    expect(ops.find((o) => o.subtype === 'reglement')).toMatchObject({ from: mBruno, to: mAlice, amountCents: 1700, rev: 1, createdBy: mBruno });
+    const hist = (await getDocs(collection(alice, 'groups', g, 'history'))).docs.map((d) => d.data()).filter((h) => h.coll === 'operations');
+    expect(hist).toHaveLength(6);
+  });
+
+  it('un transfert se modifie, se supprime et se restaure comme une dépense', async () => {
+    const { bruno, g, mAlice, mBruno } = await groupeAvecBruno();
+    const auteur = { memberId: mBruno, uid: 'bruno' };
+    const id = nouvelIdOperation(bruno, g);
+    await assertSucceeds(creerDepense(bruno, g, auteur, id, base({ type: 'transfert', subtype: 'pret', from: mAlice, to: mBruno })));
+    const avant = (await lireOps(bruno, g))[0]!;
+    await assertSucceeds(modifierDepense(bruno, g, auteur, avant, base({ type: 'transfert', subtype: 'remboursement', from: mBruno, to: mAlice, amountCents: 7000 })));
+    const apres = (await lireOps(bruno, g))[0]!;
+    expect(apres).toMatchObject({ subtype: 'remboursement', amountCents: 7000, rev: 2 });
+    await assertSucceeds(supprimerDepense(bruno, g, auteur, apres));
+    await assertSucceeds(restaurer(bruno, g, auteur, 'operations', (await lireOps(bruno, g))[0]!));
+    expect((await lireOps(bruno, g))[0]).toMatchObject({ deleted: false, rev: 4 });
+  });
+
+  it('refus : montant ou date invalides, groupe clos, non-membre', async () => {
+    const { alice, g, mAlice } = await groupeAvecBruno();
+    const auteur = { memberId: mAlice, uid: 'alice' };
+    await assertFails(creerDepense(alice, g, auteur, nouvelIdOperation(alice, g), base({ amountCents: -5, from: mAlice })));
+    await assertFails(creerDepense(alice, g, auteur, nouvelIdOperation(alice, g), base({ date: 'hier', from: mAlice })));
+    await assertFails(creerDepense(alice, g, auteur, nouvelIdOperation(alice, g), base({ type: 'virement' as never, from: mAlice })));
+    const etranger = tel('etranger');
+    await assertFails(creerDepense(etranger, g, auteur, nouvelIdOperation(etranger, g), base({ from: mAlice })));
+    await admin((db) => updateDoc(doc(db, 'groups', g), { status: 'clos' }));
+    await assertFails(creerDepense(alice, g, auteur, nouvelIdOperation(alice, g), base({ from: mAlice })));
+    expect(await lireOps(alice, g)).toHaveLength(0);
+  });
+
+  it('porteur de la cagnotte : un membre (non organisateur) le désigne, avec historique ; pas les autres champs du groupe', async () => {
+    const { alice, bruno, g, mAlice, mBruno } = await groupeAvecBruno();
+    const groupe = (await getDoc(doc(bruno, 'groups', g))).data() as never;
+    expect((groupe as { potHolderId: unknown }).potHolderId).toBeNull();
+    await assertSucceeds(changerPorteur(bruno, g, { memberId: mBruno, uid: 'bruno' }, groupe, mAlice));
+    const apres = (await getDoc(doc(alice, 'groups', g))).data()!;
+    expect(apres).toMatchObject({ potHolderId: mAlice, updatedBy: mBruno });
+    const hist = (await getDocs(collection(alice, 'groups', g, 'history'))).docs.map((d) => d.data()).filter((h) => h.coll === 'groups' && h.action === 'update');
+    expect(hist.at(-1)).toMatchObject({ before: expect.objectContaining({ potHolderId: null }), after: expect.objectContaining({ potHolderId: mAlice }) });
+    // Un membre ne change pas la décision de reste de cagnotte ni le statut.
+    await assertFails(updateDoc(doc(bruno, 'groups', g), { potDecision: { mode: 'parts' }, rev: apres.rev + 1, updatedBy: mBruno, updatedByUid: 'bruno' }));
+    await assertFails(updateDoc(doc(bruno, 'groups', g), { status: 'clos', rev: apres.rev + 1, updatedBy: mBruno, updatedByUid: 'bruno' }));
+    // Un étranger ne désigne personne.
+    await assertFails(changerPorteur(tel('etranger'), g, { memberId: mAlice, uid: 'etranger' }, apres as never, mAlice));
+    // Groupe clos : refusé à un membre (seul l'organisateur garde la main sur le groupe, pour le rouvrir).
+    await admin((db) => updateDoc(doc(db, 'groups', g), { status: 'clos' }));
+    await assertFails(changerPorteur(bruno, g, { memberId: mBruno, uid: 'bruno' }, (await getDoc(doc(bruno, 'groups', g))).data() as never, null));
   });
 });

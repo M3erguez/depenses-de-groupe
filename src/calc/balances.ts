@@ -205,8 +205,9 @@ export function computeBalances(input: CalcInput, opts: BalancesOptions = {}): B
   return {
     members,
     potCents,
-    caisseCents: -potCents,
-    potNegative: -potCents < 0,
+    // `0 - x` et non `-x` : pas de « -0 » (affiché « -0,00 € ») quand la cagnotte est vide.
+    caisseCents: 0 - potCents,
+    potNegative: potCents > 0,
     families,
     invalid: invalidOps,
   };

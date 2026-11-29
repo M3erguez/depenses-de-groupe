@@ -29,8 +29,8 @@ import { lirePart } from './codes';
 
 export type Operation = WithId<OperationDoc>;
 
-/** Étape 6 : la cagnotte comme payeur. Mettre à `true` pour l'afficher dans « Payé par ». */
-export const CAGNOTTE_PAYEUR_ACTIVE = false;
+/** Étape 6 : la cagnotte apparaît comme payeur possible dans « Payé par » (seule ou en complément). */
+export const CAGNOTTE_PAYEUR_ACTIVE = true;
 
 /** Longueur maximale du libellé (règles Firestore). */
 export const LIBELLE_MAX = 120;
@@ -260,7 +260,7 @@ export function messageEcartPayeurs(etat: EtatDepense): string | null {
 // ---------------------------------------------------------------- aperçu et validation
 
 /** Parts des bénéficiaires cochés ; `null` si une part est invalide. */
-function beneficiairesSaisis(etat: EtatDepense): { list: Beneficiary[]; invalide: Id | null } {
+export function beneficiairesSaisis(etat: EtatDepense): { list: Beneficiary[]; invalide: Id | null } {
   const list: Beneficiary[] = [];
   for (const l of etat.benefs) {
     if (!l.coche) continue;
@@ -390,13 +390,17 @@ export interface GroupeJour<T> {
   operations: T[];
 }
 
-/** Dépenses (non supprimées) groupées par jour, jours du plus récent au plus ancien, puis les plus récemment saisies d'abord. */
+/**
+ * Opérations (non supprimées) des types demandés (par défaut les dépenses seules) groupées par jour,
+ * jours du plus récent au plus ancien, puis les plus récemment saisies d'abord.
+ */
 export function groupesParJour<T extends { id: string; type: string; date: string; deleted?: boolean; clientCreatedAt?: number }>(
   ops: readonly T[],
+  types: readonly string[] = ['depense'],
 ): GroupeJour<T>[] {
   const jours = new Map<DateStr, T[]>();
   for (const op of ops) {
-    if (op.deleted || op.type !== 'depense') continue;
+    if (op.deleted || !types.includes(op.type)) continue;
     const l = jours.get(op.date) ?? [];
     l.push(op);
     jours.set(op.date, l);

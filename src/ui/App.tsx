@@ -2,10 +2,12 @@ import { Router, Route, Switch } from 'wouter-preact';
 import { useHashLocation } from 'wouter-preact/use-hash-location';
 import { Accueil } from './Accueil';
 import { BandeauMiseAJour } from './BandeauMiseAJour';
+import { Cagnotte, FormCagnotte } from './Cagnotte';
 import { ChoisirNom } from './ChoisirNom';
 import { Demo } from './Demo';
 import { Groupe } from './Groupe';
 import { FormDepense } from './FormDepense';
+import { FormTransfert } from './FormTransfert';
 import { Historique, HistoriqueElement } from './Historique';
 import { Membres } from './Membres';
 import { NouveauGroupe } from './NouveauGroupe';
@@ -29,6 +31,11 @@ export function App() {
         </Route>
         <Route path="/groupe/:g/historique">{(p) => <Historique key={p.g} params={p as { g: string }} />}</Route>
         <Route path="/groupe/:g/soldes">{(p) => <Soldes key={p.g} params={p as { g: string }} />}</Route>
+        <Route path="/groupe/:g/cagnotte/:type/:id">
+          {(p) => <FormCagnotte key={`${p.g}/${p.type}/${p.id}`} params={p as { g: string; type: string; id: string }} />}
+        </Route>
+        <Route path="/groupe/:g/cagnotte">{(p) => <Cagnotte key={p.g} params={p as { g: string }} />}</Route>
+        <Route path="/groupe/:g/transfert/:id">{(p) => <FormTransfert key={`${p.g}/${p.id}`} params={p as { g: string; id: string }} />}</Route>
         <Route path="/groupe/:g/depense/:id">{(p) => <FormDepense key={`${p.g}/${p.id}`} params={p as { g: string; id: string }} />}</Route>
         <Route path="/groupe/:g">{(p) => <Groupe key={p.g} params={p as { g: string }} />}</Route>
         <Route path="/demo" component={Demo} />

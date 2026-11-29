@@ -6,6 +6,7 @@
  */
 import { formatEuros, POT, type Category, type Id, type Period } from '../calc';
 import { formaterDate, libellePresence } from './dates';
+import { descriptionOperation } from './cagnotte';
 import { libelleDepense } from './depenses';
 
 type Donnees = Record<string, unknown>;
@@ -178,7 +179,7 @@ export function nomCible(coll: string, d: Donnees | null, c: ContexteHistorique)
   switch (coll) {
     case 'operations': {
       const libelle = libelleDepense({ label: (d?.label as string) ?? '', categoryId: (d?.categoryId as string | null) ?? null }, c.categories);
-      return d?.type === 'depense' || !d?.type ? `la dépense ${libelle}` : `l’opération ${libelle}`;
+      return d?.type === 'depense' || !d?.type ? `la dépense ${libelle}` : descriptionOperation(d, c.nomMembre);
     }
     case 'members':
       return `le membre${nom}`;

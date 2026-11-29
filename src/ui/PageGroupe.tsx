@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { useLocation } from 'wouter-preact';
 import { collection, onSnapshotsInSync, orderBy, query } from 'firebase/firestore';
-import type { GroupDoc } from '../calc';
+import { computeBalances, type GroupDoc } from '../calc';
 import { db, uid } from '../data/firebase';
 import { formaterCode } from '../data/codes';
 import type { Operation } from '../data/depenses';
@@ -14,14 +14,15 @@ import { erreurEcriture, messageErreurEcriture } from './ecriture';
 import { DELAI_VU_MS, marquerVu, repereVisite } from './nouveautes';
 import { copier, lienPour, partagerOuCopier, useDocument, useEnLigne, useRequete } from './outils';
 
-export type Onglet = 'depenses' | 'soldes' | 'membres' | 'historique';
+export type Onglet = 'depenses' | 'soldes' | 'cagnotte' | 'membres' | 'historique';
 
-/** Onglets du bas. Étape 6 : ajouter ici « Cagnotte » (la barre défile si besoin). */
-const ONGLETS: Array<{ id: Onglet; nom: string; lien: (g: string) => string }> = [
-  { id: 'depenses', nom: 'Dépenses', lien: (g) => `#/groupe/${g}` },
-  { id: 'soldes', nom: 'Soldes', lien: (g) => `#/groupe/${g}/soldes` },
-  { id: 'membres', nom: 'Membres', lien: (g) => `#/groupe/${g}/membres` },
-  { id: 'historique', nom: 'Historique', lien: (g) => `#/groupe/${g}/historique` },
+/** Onglets du bas : icône + libellé court (cinq onglets tiennent sur 360 px de large). */
+const ONGLETS: Array<{ id: Onglet; nom: string; icone: string; lien: (g: string) => string }> = [
+  { id: 'depenses', nom: 'Dépenses', icone: '🧾', lien: (g) => `#/groupe/${g}` },
+  { id: 'soldes', nom: 'Soldes', icone: '⚖️', lien: (g) => `#/groupe/${g}/soldes` },
+  { id: 'cagnotte', nom: 'Cagnotte', icone: '🐷', lien: (g) => `#/groupe/${g}/cagnotte` },
+  { id: 'membres', nom: 'Membres', icone: '👥', lien: (g) => `#/groupe/${g}/membres` },
+  { id: 'historique', nom: 'Historique', icone: '🕘', lien: (g) => `#/groupe/${g}/historique` },
 ];
 
 /** Données d'un groupe ouvert, écoutées en permanence (architecture §2) ; tout fonctionne hors ligne. */
@@ -215,6 +216,11 @@ export function PageGroupe({ g, onglet, sansBarre = false, children }: Props) {
     return () => clearTimeout(t);
   }, [pret, g]);
 
+  // Alerte rouge sur l'onglet Cagnotte : la caisse est passée sous 0 (modifications concurrentes).
+  const potNegatif = useMemo(
+    () => donnees.charge && computeBalances({ members: donnees.membres, families: donnees.familles, operations: donnees.operations }).potNegative,
+    [donnees.charge, donnees.membres, donnees.familles, donnees.operations],
+  );
   const nouveautes = donnees.charge ? compterNouveautes(documentsDuGroupe(donnees), donnees.vuAvant, donnees.uid) : 0;
 
   if (refuse) {
@@ -256,8 +262,18 @@ export function PageGroupe({ g, onglet, sansBarre = false, children }: Props) {
       {!sansBarre && (
         <nav class="barre-onglets" aria-label="Sections du groupe">
           {ONGLETS.map((o) => (
-            <a key={o.id} href={o.lien(g)} class="onglet-bas" aria-current={onglet === o.id ? 'page' : undefined}>
-              {o.nom}
+            <a
+              key={o.id}
+              href={o.lien(g)}
+              class={`onglet-bas ${o.id === 'cagnotte' && potNegatif ? 'alerte' : ''}`}
+              aria-current={onglet === o.id ? 'page' : undefined}
+              title={o.id === 'cagnotte' && potNegatif ? 'La cagnotte est négative' : undefined}
+            >
+              <span class="icone-onglet" aria-hidden="true">
+                {o.icone}
+              </span>
+              <span>{o.nom}</span>
+              {o.id === 'cagnotte' && potNegatif && <span class="point-alerte" data-testid="alerte-onglet" aria-hidden="true" />}
             </a>
           ))}
         </nav>
