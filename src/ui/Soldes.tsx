@@ -21,6 +21,7 @@ import { formaterDate } from '../data/dates';
 import { creerDepense, nouvelIdOperation } from '../data/operations';
 import { erreurEcriture } from './ecriture';
 import { lancer } from './ecriture';
+import { Exporter } from './Exporter';
 import { ListeSoldes } from './ListeSoldes';
 import { PageGroupe, type DonneesGroupe } from './PageGroupe';
 
@@ -290,7 +291,12 @@ function ContenuSoldesClos({ d }: { d: DonneesGroupe }) {
 export function Soldes({ params }: { params: { g: string } }) {
   return (
     <PageGroupe g={params.g} onglet="soldes">
-      {(d) => (d.clos ? <ContenuSoldesClos d={d} /> : <ContenuSoldesOuvert d={d} />)}
+      {(d) => (
+        <>
+          {d.clos ? <ContenuSoldesClos d={d} /> : <ContenuSoldesOuvert d={d} />}
+          <Exporter d={d} />
+        </>
+      )}
     </PageGroupe>
   );
 }

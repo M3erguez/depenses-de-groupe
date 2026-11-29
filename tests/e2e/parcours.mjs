@@ -1464,6 +1464,79 @@ try {
     assert.ok(hist.every((h) => !JSON.stringify(h).includes('bytesValue')));
   });
 
+  // ---------------------------------------------------------------- étape 9 : exports
+  const telecharger = async (page, testid) => {
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.getByTestId(testid).click()]);
+    const { readFileSync } = await import('node:fs');
+    return { nom: dl.suggestedFilename(), octets: readFileSync(await dl.path()) };
+  };
+  const ouvrirExport = async (page) => {
+    await page.goto(urlsGroupe(gC)); // quitte l'écran Soldes pour repartir d'un bouton « Exporter » fermé
+    await page.goto(urlsGroupe(gC, '/soldes'));
+    await page.getByTestId('exporter').click();
+  };
+
+  await verifier('export PDF : tout membre (Bruno) le déclenche ; fichier non vide, %PDF, nom daté, contenu du séjour', async () => {
+    await ouvrirExport(P.page);
+    await P.page.screenshot({ path: `${CAPTURES}/51-export-choix.png`, fullPage: true });
+    await P.page.getByTestId('export-pdf').click();
+    await P.page.getByTestId('export-pret').waitFor();
+    await P.page.screenshot({ path: `${CAPTURES}/52-export-pret.png`, fullPage: true });
+    const { nom, octets } = await telecharger(P.page, 'export-telecharger');
+    assert.match(nom, /^depenses-cloture-\d{4}-\d{2}-\d{2}\.pdf$/);
+    assert.ok(octets.length > 2000, `taille ${octets.length}`);
+    assert.equal(octets.subarray(0, 5).toString('latin1'), '%PDF-');
+    const texte = octets.toString('latin1');
+    for (const mot of ['Ticket 2', 'Courses', 'Total du séjour', 'Virements']) assert.ok(texte.includes(mot), `PDF sans « ${mot} »`);
+  });
+
+  await verifier('export PDF : aussi sur un séjour clos ; mention « clôturé »', async () => {
+    await adminFs(`groups/${gC}?updateMask.fieldPaths=status`, { method: 'PATCH', body: JSON.stringify({ fields: { status: { stringValue: 'clos' } } }) });
+    await ouvrirExport(P.page);
+    await P.page.getByTestId('export-pdf').click();
+    await P.page.getByTestId('export-pret').waitFor();
+    const { octets } = await telecharger(P.page, 'export-telecharger');
+    assert.equal(octets.subarray(0, 5).toString('latin1'), '%PDF-');
+    assert.ok(octets.toString('latin1').includes('Statut : clôturé'), 'statut clôturé dans le PDF');
+    await adminFs(`groups/${gC}?updateMask.fieldPaths=status`, { method: 'PATCH', body: JSON.stringify({ fields: { status: { stringValue: 'ouvert' } } }) });
+  });
+
+  await verifier('export JSON : valide, dépenses et photos présentes, ni pins, ni devices, ni code d’invitation', async () => {
+    await ouvrirExport(A.page);
+    assert.equal(await A.page.getByTestId('export-photos').isChecked(), true, 'photos cochées par défaut (peu de photos)');
+    await A.page.getByTestId('export-json').click();
+    await A.page.getByTestId('export-pret').waitFor();
+    await A.page.screenshot({ path: `${CAPTURES}/53-export-json-pret.png`, fullPage: true });
+    const { nom, octets } = await telecharger(A.page, 'export-telecharger');
+    assert.match(nom, /^sauvegarde-cloture-\d{4}-\d{2}-\d{2}\.json$/);
+    const texte = octets.toString('utf8');
+    const j = JSON.parse(texte);
+    assert.equal(j.schemaVersion, 1);
+    assert.ok(!Number.isNaN(Date.parse(j.exportedAt)));
+    assert.equal(j.group.name, 'Clôture');
+    assert.ok(j.members.length >= 3 && j.members.some((m) => m.name === 'Chloé'));
+    const labels = j.operations.map((o) => o.label);
+    for (const l of ['Courses', 'Ticket 2']) assert.ok(labels.includes(l), `dépense « ${l} » absente`);
+    const serveur = await opsServeur(gC);
+    assert.equal(j.operations.length, serveur.length, 'toutes les opérations, supprimées comprises');
+    assert.equal(j.operations.filter((o) => o.deleted).length, serveur.filter((d) => d.fields.deleted?.booleanValue).length);
+    assert.ok(j.history.length > 0 && j.settlements !== undefined);
+    const idT2 = j.operations.find((o) => o.label === 'Ticket 2').id;
+    assert.ok(j.receipts[idT2].base64.length > 1000 && j.receipts[idT2].mime.startsWith('image/'));
+    for (const interdit of ['pinHash', 'inviteCode', 'devices', '"pins"']) assert.ok(!texte.includes(interdit), `« ${interdit} » ne doit pas figurer`);
+    const codeInvit = (await adminFs(`groups/${gC}`)).fields.inviteCode.stringValue;
+    assert.ok(!texte.includes(codeInvit), 'le code d’invitation ne doit pas figurer');
+  });
+
+  await verifier('export JSON sans les photos (case décochée)', async () => {
+    await ouvrirExport(A.page);
+    await A.page.getByTestId('export-photos').uncheck();
+    await A.page.getByTestId('export-json').click();
+    await A.page.getByTestId('export-pret').waitFor();
+    const { octets } = await telecharger(A.page, 'export-telecharger');
+    assert.equal(JSON.parse(octets.toString('utf8')).receipts, undefined);
+  });
+
   console.log('\nParcours de bout en bout : tout est passé.');
 } catch (e) {
   console.error('\nÉCHEC :', e);

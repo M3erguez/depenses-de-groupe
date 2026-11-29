@@ -217,3 +217,5 @@ li.transfert .ligne-depense { border-left: 3px dashed var(--accent); background:
 .visionneuse { position: fixed; inset: 0; z-index: 100; background: #000; display: flex; align-items: center; justify-content: center; touch-action: pinch-zoom; overflow: auto; }
 .visionneuse img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .visionneuse-fermer { position: fixed; top: calc(0.75rem + env(safe-area-inset-top)); right: 0.75rem; }
+.export { display: flex; flex-direction: column; gap: 0.6rem; }
+.export-photos { display: flex; align-items: center; gap: 0.75rem; min-height: 48px; cursor: pointer; }

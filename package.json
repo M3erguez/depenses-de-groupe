@@ -17,6 +17,8 @@
   "dependencies": {
     "@preact/signals": "^2.11.4",
     "firebase": "^13.4.0",
+    "jspdf": "^3.0.4",
+    "jspdf-autotable": "^5.0.9",
     "preact": "^11.2.0",
     "wouter-preact": "^3.13.0"
   },

@@ -30,6 +30,9 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
+        // jsPDF (chunk `jspdf.es.min`, `pdf`, autotable) est précaché pour l'export hors ligne ; ses
+        // dépendances facultatives (canvg, html2canvas, dompurify) ne servent qu'à doc.html() / SVG : non utilisées.
+        globIgnores: ['**/html2canvas-*.js', '**/purify.es-*.js', '**/index.es-*.js'],
         navigateFallback: `${base}index.html`,
       },
     }),
