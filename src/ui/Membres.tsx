@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'preact/hooks';
 import { db, uid } from '../data/firebase';
 import { libellePresence } from '../data/dates';
-import { aUnTelephone, retirerMembre, type Famille, type Membre } from '../data/membres';
-import { lancer } from './ecriture';
+import { aUnTelephone, type Famille, type Membre } from '../data/membres';
+import { messageErreurRoles, retablirMembreEtTelephones } from '../data/roles';
 import { FormMembre } from './FormMembre';
 import { FormFamille, FormPreset, ListeFamilles, ListePresets } from './Familles';
 import { libellePart } from './outils';
 import { Inviter, PageGroupe, type DonneesGroupe } from './PageGroupe';
+import { useDocument } from './outils';
 
 type Onglet = 'membres' | 'familles' | 'groupes';
 /** `undefined` : liste ; `null` : nouvel élément ; sinon identifiant de l'élément modifié. */
@@ -35,11 +36,13 @@ function CarteMembre({
   moi,
   tel,
   actif,
+  organisateur,
   ouvrir,
 }: {
   m: Membre;
   familles: Famille[];
   moi: string | null;
+  organisateur: boolean;
   tel: boolean | null | undefined;
   actif: boolean;
   ouvrir: () => void;
@@ -55,6 +58,7 @@ function CarteMembre({
         <span class="discret">{libellePart(m.weightCenti)}</span>
       </span>
       <span class="discret">{libellePresence(m.periods)}</span>
+      {organisateur && <span class="badge-org">Organisateur</span>}
       {famille && <span class="discret">Famille {famille.name}</span>}
       {tel !== undefined && tel !== null && (
         <span class={`discret tel ${tel ? 'avec' : 'sans'}`}>{tel ? 'a un téléphone' : 'sans téléphone'}</span>
@@ -95,6 +99,8 @@ function ContenuMembres({ d, inviter }: { d: DonneesGroupe; inviter: boolean }) 
   const edition = peutEcrire ? editionDemandee : undefined;
   const [confirmer, setConfirmer] = useState<string | null>(null);
   const [invitation, setInvitation] = useState(inviter);
+  const [erreurRetablir, setErreurRetablir] = useState<string | null>(null);
+  const lien = useDocument<{ active: boolean }>(gd?.inviteCode ? `invites/${gd.inviteCode}` : null);
 
   const actifs = tous.filter((m) => !m.removed);
   const retires = tous.filter((m) => m.removed);
@@ -121,6 +127,7 @@ function ContenuMembres({ d, inviter }: { d: DonneesGroupe; inviter: boolean }) 
         membre={m ?? null}
         ordre={ordre}
         organisateur={organisateur}
+        organisateurs={gd.organizers}
         moi={moi}
         fermer={fermer}
       />
@@ -136,7 +143,7 @@ function ContenuMembres({ d, inviter }: { d: DonneesGroupe; inviter: boolean }) 
   } else {
     contenu = (
       <>
-        {gd && invitation && <Inviter nom={gd.name} code={gd.inviteCode} fermer={() => setInvitation(false)} />}
+        {gd && invitation && <Inviter nom={gd.name} code={gd.inviteCode} desactive={lien.data?.active === false} fermer={() => setInvitation(false)} />}
         {peutEcrire && (
           <button class="bouton" type="button" onClick={() => setEdition({ id: null })}>
             Ajouter un membre
@@ -155,6 +162,7 @@ function ContenuMembres({ d, inviter }: { d: DonneesGroupe; inviter: boolean }) 
               familles={listeFamilles}
               moi={moi}
               tel={tels[m.id]}
+              organisateur={!!gd?.organizers.includes(m.id)}
               actif={peutEcrire}
               ouvrir={() => setEdition({ id: m.id })}
             />
@@ -175,10 +183,15 @@ function ContenuMembres({ d, inviter }: { d: DonneesGroupe; inviter: boolean }) 
                     <button
                       type="button"
                       class="lien-bouton"
-                      onClick={() => {
+                      onClick={async () => {
                         if (confirmer !== m.id) return setConfirmer(m.id);
                         setConfirmer(null);
-                        lancer(retirerMembre(db!, g, auteur, m, false));
+                        setErreurRetablir(null);
+                        try {
+                          await retablirMembreEtTelephones(db!, g, auteur, m);
+                        } catch (e) {
+                          setErreurRetablir(messageErreurRoles(e));
+                        }
                       }}
                     >
                       {confirmer === m.id ? 'Confirmer le rétablissement' : 'Rétablir'}
@@ -187,8 +200,12 @@ function ContenuMembres({ d, inviter }: { d: DonneesGroupe; inviter: boolean }) 
                 </li>
               ))}
             </ul>
+            {erreurRetablir && <p class="erreur" role="alert">{erreurRetablir}</p>}
           </details>
         )}
+        <a class="bouton secondaire" href={`#/groupe/${g}/reglages`}>
+          Réglages du groupe
+        </a>
       </>
     );
   }

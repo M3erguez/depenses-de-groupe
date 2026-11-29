@@ -29,6 +29,15 @@ export const MSG_CODE_INCORRECT = 'Code incorrect';
 export const MSG_INVITE_INCONNUE = 'Code d’invitation inconnu';
 export const MSG_INVITE_DESACTIVEE = 'Lien d’invitation désactivé';
 export const MSG_TELEPHONE_RETIRE = 'Ce téléphone a été retiré du groupe';
+export const MSG_GROUPE_CLOS = 'Le séjour est clôturé : impossible d’ajouter un membre';
+export const MSG_GROUPE_SUPPRESSION = 'Le séjour est en cours de suppression : impossible d’ajouter un membre';
+
+/** Message à afficher quand on ne peut pas ajouter de membre à un groupe qui n'est plus ouvert (sinon null). */
+export function messageAjoutImpossible(statut: string | undefined): string | null {
+  if (statut === 'clos') return MSG_GROUPE_CLOS;
+  if (statut === 'suppression') return MSG_GROUPE_SUPPRESSION;
+  return null;
+}
 
 const DELAI_MS = 20000;
 
@@ -37,7 +46,7 @@ function code(e: unknown): string | undefined {
 }
 
 /** Attend une promesse « en ligne » : au-delà du délai, on considère la connexion absente. */
-async function enLigne<T>(p: Promise<T>, msgHorsLigne = MSG_HORS_LIGNE): Promise<T> {
+export async function enLigne<T>(p: Promise<T>, msgHorsLigne = MSG_HORS_LIGNE): Promise<T> {
   let minuteur: ReturnType<typeof setTimeout> | undefined;
   const delai = new Promise<never>((_, rej) => {
     minuteur = setTimeout(() => rej(new ErreurInscription(msgHorsLigne)), DELAI_MS);
@@ -270,7 +279,22 @@ export async function ajouterMoi(
   });
   lot.set(doc(db, 'groups', g, 'pins', m), { pinHash, createdAt: serverTimestamp() });
   lot.update(refTelephone(db, g, uid), { memberId: m, pinHash });
-  await enLigne(lot.commit());
+  try {
+    await enLigne(lot.commit());
+  } catch (e) {
+    // Refus des règles : le plus souvent, le séjour a été clôturé (ou est en cours de suppression).
+    if (code(e) === 'permission-denied') {
+      let statut: string | undefined;
+      try {
+        statut = (await getDocFromServer(doc(db, 'groups', g))).data()?.status as string | undefined;
+      } catch {
+        /* statut inconnu : on garde l'erreur d'origine */
+      }
+      const msg = messageAjoutImpossible(statut);
+      if (msg) throw new ErreurInscription(msg);
+    }
+    throw e;
+  }
   await viderPin(db, uid, g);
   return m;
 }

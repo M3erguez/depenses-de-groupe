@@ -80,6 +80,23 @@ import {
   separerOrphelines,
   type Virement,
 } from '../src/data/cloture';
+import {
+  ajouterOrganisateur,
+  changerLien,
+  definirLienActif,
+  definirOrganisateurs,
+  demarrerSuppression,
+  purgerGroupe,
+  reinitialiserCode,
+  renommerSejour,
+  retablirMembreEtTelephones,
+  retirerMembreEtTelephones,
+  retirerOrganisateur,
+  revoquerTelephone,
+  transmettreRole,
+} from '../src/data/roles';
+import { MSG_GROUPE_CLOS, MSG_TELEPHONE_RETIRE } from '../src/data/inscription';
+import type { GroupDoc } from '../src/calc/types';
 import { computeBalances, settlementEntities, type CalcInput, type MemberInput, type OperationInput } from '../src/calc';
 
 let env: RulesTestEnvironment;
@@ -1407,5 +1424,308 @@ describe('étape 8 : photos de tickets (receipts)', () => {
     expect((await lireTicket(alice, g, avec))!.blob.size).toBe(1000);
     expect((await lireOp(alice, g, avec)).hasReceipt).toBe(true);
     expect(await lireTicket(alice, g, sans)).toBeNull();
+  });
+});
+
+describe('étape 10 : rôles, téléphones, lien, suppression', () => {
+  const lireGroupe = async (db: Firestore, g: string) => (await getDoc(doc(db, 'groups', g))).data() as unknown as GroupDoc;
+  const lireMembre = async (db: Firestore, g: string, m: string) =>
+    ({ ...(await getDoc(doc(db, 'groups', g, 'members', m))).data()!, id: m }) as unknown as Membre;
+  const existe = (db: Firestore, chemin: string) => getDoc(doc(db, chemin)).then((s) => s.exists());
+  const nbDocs = (db: Firestore, g: string, c: string) => getDocs(collection(db, 'groups', g, c)).then((s) => s.size);
+  const COLLECTIONS = ['operations', 'receipts', 'history', 'settlements', 'presets', 'families', 'members', 'devices'];
+
+  describe('co-organisateurs', () => {
+    it('un organisateur ajoute et retire un co-organisateur ; un membre ne le peut pas', async () => {
+      const { alice, bruno, g, mAlice, mBruno } = await groupeAvecBruno();
+      const auteurB = { memberId: mBruno, uid: 'bruno' };
+      await assertFails(definirOrganisateurs(bruno, g, auteurB, await lireGroupe(bruno, g), [mAlice, mBruno]));
+      await assertFails(updateDoc(doc(bruno, 'groups', g), { organizers: [mAlice, mBruno] }));
+      expect((await lireGroupe(alice, g)).organizers).toEqual([mAlice]);
+
+      const auteurA = { memberId: mAlice, uid: 'alice' };
+      await definirOrganisateurs(alice, g, auteurA, await lireGroupe(alice, g), ajouterOrganisateur([mAlice], mBruno));
+      expect((await lireGroupe(bruno, g)).organizers).toEqual([mAlice, mBruno]);
+
+      // Le co-organisateur agit comme organisateur : il révoque un téléphone et retire l'autre organisateur.
+      await assertSucceeds(updateDoc(doc(bruno, 'groups', g, 'devices', 'alice'), { revoked: true }));
+      await admin((db) => updateDoc(doc(db, 'groups', g, 'devices', 'alice'), { revoked: false }));
+      await definirOrganisateurs(bruno, g, auteurB, await lireGroupe(bruno, g), retirerOrganisateur([mAlice, mBruno], mAlice));
+      expect((await lireGroupe(bruno, g)).organizers).toEqual([mBruno]);
+      // Alice n'est plus organisatrice.
+      await assertFails(definirOrganisateurs(alice, g, auteurA, await lireGroupe(alice, g), [mAlice]));
+      await assertFails(updateDoc(doc(alice, 'groups', g, 'devices', 'bruno'), { revoked: true }));
+      // L'historique garde la trace.
+      const h = (await getDocs(collection(alice, 'groups', g, 'history'))).docs.map((x) => x.data()).filter((x) => x.coll === 'groups');
+      expect(h.some((x) => x.action === 'update' && JSON.stringify(x.after?.organizers) === JSON.stringify([mAlice, mBruno]))).toBe(true);
+    });
+
+    it('jamais zéro organisateur (règles) ; transmettre son rôle fonctionne', async () => {
+      const { alice, bruno, g, mAlice, mBruno } = await groupeAvecBruno();
+      const auteurA = { memberId: mAlice, uid: 'alice' };
+      const gd = await lireGroupe(alice, g);
+      await assertFails(updateDoc(doc(alice, 'groups', g), { organizers: [] }));
+      await assertFails(updateDoc(doc(alice, 'groups', g), { organizers: 'alice' }));
+      await assertFails(updateDoc(doc(alice, 'groups', g), { organizers: Array.from({ length: 21 }, (_, i) => `m${i}`) }));
+      await expect(definirOrganisateurs(alice, g, auteurA, gd, [])).rejects.toThrow('au moins un organisateur');
+      await definirOrganisateurs(alice, g, auteurA, gd, transmettreRole([mAlice], mAlice, mBruno));
+      expect((await lireGroupe(bruno, g)).organizers).toEqual([mBruno]);
+      await assertFails(updateDoc(doc(bruno, 'groups', g), { organizers: [] }));
+      expect((await lireGroupe(bruno, g)).organizers).toEqual([mBruno]);
+    });
+
+    it('renommer : tout membre sur un séjour ouvert ; clos : l’organisateur seulement', async () => {
+      const { alice, bruno, g, mAlice, mBruno } = await groupeAvecBruno();
+      const auteurA = { memberId: mAlice, uid: 'alice' };
+      const auteurB = { memberId: mBruno, uid: 'bruno' };
+      await assertSucceeds(renommerSejour(bruno, g, auteurB, await lireGroupe(bruno, g), 'Été 2027'));
+      expect((await lireGroupe(alice, g)).name).toBe('Été 2027');
+      await admin((db) => updateDoc(doc(db, 'groups', g), { status: 'clos' }));
+      await assertFails(renommerSejour(bruno, g, auteurB, await lireGroupe(bruno, g), 'Autre'));
+      await assertSucceeds(renommerSejour(alice, g, auteurA, await lireGroupe(alice, g), 'Corrigé'));
+      expect((await lireGroupe(alice, g)).name).toBe('Corrigé');
+    });
+  });
+
+  describe('retrait et téléphones', () => {
+    it('retirer un membre révoque ses téléphones dans le même lot ; rétablir les rend', async () => {
+      const { alice, bruno, g, mAlice, mBruno } = await groupeAvecBruno();
+      const auteurA = { memberId: mAlice, uid: 'alice' };
+      // Un second téléphone de Bruno.
+      const bruno2 = tel('bruno2');
+      await rejoindre(bruno2, 'bruno2', (await lireGroupe(alice, g)).inviteCode);
+      await rattacherAvecCode(bruno2, 'bruno2', g, mBruno, '5678');
+      await assertSucceeds(getDoc(doc(bruno2, 'groups', g)));
+
+      expect(await retirerMembreEtTelephones(alice, g, auteurA, await lireMembre(alice, g, mBruno))).toBe(2);
+      expect((await lireMembre(alice, g, mBruno)).removed).toBe(true);
+      for (const t of ['bruno', 'bruno2']) {
+        expect((await getDoc(doc(alice, 'groups', g, 'devices', t))).data()!.revoked).toBe(true);
+      }
+      await assertFails(getDoc(doc(bruno, 'groups', g)));
+      await assertFails(getDocs(collection(bruno, 'groups', g, 'members')));
+      await assertFails(getDocs(collection(bruno, 'groups', g, 'operations')));
+      await assertFails(getDocs(collection(bruno2, 'groups', g, 'history')));
+      // Alice n'est pas touchée.
+      await assertSucceeds(getDoc(doc(alice, 'groups', g)));
+
+      expect(await retablirMembreEtTelephones(alice, g, auteurA, await lireMembre(alice, g, mBruno))).toBe(2);
+      expect((await lireMembre(alice, g, mBruno)).removed).toBe(false);
+      await assertSucceeds(getDoc(doc(bruno, 'groups', g)));
+      await assertSucceeds(getDoc(doc(bruno2, 'groups', g)));
+    });
+
+    it('un membre ne peut ni retirer un membre ni révoquer un téléphone', async () => {
+      const { alice, bruno, g, mAlice, mBruno } = await groupeAvecBruno();
+      await assertFails(retirerMembreEtTelephones(bruno, g, { memberId: mBruno, uid: 'bruno' }, await lireMembre(bruno, g, mAlice)));
+      await assertFails(revoquerTelephone(bruno, g, 'alice'));
+      expect((await lireMembre(alice, g, mAlice)).removed).toBe(false);
+      await assertSucceeds(getDoc(doc(alice, 'groups', g)));
+    });
+
+    it('téléphone révoqué : plus aucune lecture ni écriture du groupe, ne peut plus rejoindre, ne peut pas se dé-révoquer', async () => {
+      const { alice, bruno, g, mAlice, mBruno, inviteCode } = await groupeAvecBruno();
+      await revoquerTelephone(alice, g, 'bruno');
+      await assertFails(getDoc(doc(bruno, 'groups', g)));
+      await assertFails(getDocs(collection(bruno, 'groups', g, 'members')));
+      await assertFails(getDocs(collection(bruno, 'groups', g, 'settlements')));
+      await assertFails(getDoc(doc(bruno, 'groups', g, 'receipts', 'x')));
+      await assertFails(getDoc(doc(bruno, 'groups', g, 'pins', 'inexistant')));
+      await assertFails(ajouterMembre(bruno, g, { memberId: mBruno, uid: 'bruno' }, { name: 'Zoé', weightCenti: 100, periods: [], order: 5 }));
+      await assertFails(updateDoc(doc(bruno, 'groups', g), { name: 'Piraté' }));
+      await assertFails(updateDoc(doc(bruno, 'groups', g, 'devices', 'bruno'), { revoked: false }));
+      await expect(rejoindre(bruno, 'bruno', inviteCode)).rejects.toThrow(MSG_TELEPHONE_RETIRE);
+      // Il lit encore son propre document (pour savoir qu'il est révoqué), rien d'autre.
+      expect((await getDoc(doc(bruno, 'groups', g, 'devices', 'bruno'))).data()!.revoked).toBe(true);
+      // L'organisateur le rétablit.
+      await revoquerTelephone(alice, g, 'bruno', false);
+      await assertSucceeds(getDoc(doc(bruno, 'groups', g)));
+      expect(mAlice).toBeTruthy();
+    });
+
+    it('l’organisateur liste les téléphones, pas un membre', async () => {
+      const { alice, bruno, g } = await groupeAvecBruno();
+      expect((await getDocs(collection(alice, 'groups', g, 'devices'))).size).toBe(2);
+      await assertFails(getDocs(collection(bruno, 'groups', g, 'devices')));
+    });
+  });
+
+  describe('lien d’invitation', () => {
+    it('changer le lien : nouvelle invitation active, ancienne désactivée, groupe mis à jour ; les admis restent', async () => {
+      const { alice, bruno, g, mAlice, inviteCode } = await groupeAvecBruno();
+      const nouveau = await changerLien(alice, g, { memberId: mAlice, uid: 'alice' }, await lireGroupe(alice, g));
+      expect(nouveau).not.toBe(inviteCode);
+      expect((await lireGroupe(alice, g)).inviteCode).toBe(nouveau);
+      expect((await getDoc(doc(alice, 'invites', inviteCode))).data()!.active).toBe(false);
+      expect((await getDoc(doc(alice, 'invites', nouveau))).data()).toMatchObject({ groupId: g, active: true });
+      // Bruno, déjà admis, garde son accès.
+      await assertSucceeds(getDoc(doc(bruno, 'groups', g)));
+      // Ancien lien : refusé (même en écrivant directement le document du téléphone).
+      const carole = tel('carole');
+      await expect(rejoindre(carole, 'carole', inviteCode)).rejects.toThrow(MSG_INVITE_DESACTIVEE);
+      await assertFails(
+        setDoc(doc(carole, 'groups', g, 'devices', 'carole'), {
+          inviteCode, memberId: null, pinHash: null, revoked: false, createdAt: serverTimestamp(), lastSeenAt: serverTimestamp(),
+        }),
+      );
+      // Nouveau lien : accepté.
+      await expect(rejoindre(carole, 'carole', nouveau)).resolves.toMatchObject({ groupId: g });
+    });
+
+    it('changer le lien est refusé à un membre ; désactiver / réactiver par l’organisateur', async () => {
+      const { alice, bruno, g, mBruno, inviteCode } = await groupeAvecBruno();
+      await assertFails(changerLien(bruno, g, { memberId: mBruno, uid: 'bruno' }, await lireGroupe(bruno, g)));
+      await assertFails(definirLienActif(bruno, inviteCode, false));
+      expect((await getDoc(doc(alice, 'invites', inviteCode))).data()!.active).toBe(true);
+
+      await definirLienActif(alice, inviteCode, false);
+      await expect(rejoindre(tel('carole'), 'carole', inviteCode)).rejects.toThrow(MSG_INVITE_DESACTIVEE);
+      await definirLienActif(alice, inviteCode, true);
+      await expect(rejoindre(tel('carole'), 'carole', inviteCode)).resolves.toMatchObject({ groupId: g });
+    });
+  });
+
+  describe('code à 4 chiffres', () => {
+    it('l’organisateur réinitialise le code : un nouveau téléphone en crée un autre ; un membre ne le peut pas', async () => {
+      const { alice, bruno, g, mAlice, mBruno, inviteCode } = await groupeAvecBruno();
+      await assertFails(reinitialiserCode(bruno, g, mAlice));
+      await reinitialiserCode(alice, g, mBruno);
+      // Le téléphone actuel de Bruno fonctionne toujours.
+      await assertSucceeds(getDoc(doc(bruno, 'groups', g)));
+      // Nouveau téléphone : plus de code → il en crée un.
+      const bruno2 = tel('bruno2');
+      await rejoindre(bruno2, 'bruno2', inviteCode);
+      expect(await etatCode(bruno2, g, mBruno)).toBe('a-creer');
+      await rattacherNouveauCode(bruno2, 'bruno2', g, mBruno, '9999');
+      expect((await getDoc(doc(bruno2, 'groups', g, 'devices', 'bruno2'))).data()!.memberId).toBe(mBruno);
+      // L'ancien code ne passe plus, le nouveau oui.
+      const bruno3 = tel('bruno3');
+      await rejoindre(bruno3, 'bruno3', inviteCode);
+      expect(await etatCode(bruno3, g, mBruno)).toBe('a-saisir');
+      await expect(rattacherAvecCode(bruno3, 'bruno3', g, mBruno, '5678')).rejects.toThrow(MSG_CODE_INCORRECT);
+      await expect(rattacherAvecCode(bruno3, 'bruno3', g, mBruno, '9999')).resolves.toBeUndefined();
+    });
+  });
+
+  describe('séjour clôturé', () => {
+    it('« Je ne suis pas dans la liste » : message clair au lieu d’un échec générique', async () => {
+      const { alice, g, inviteCode } = await groupeAvecBruno();
+      await admin((db) => updateDoc(doc(db, 'groups', g), { status: 'clos' }));
+      const carole = tel('carole');
+      await rejoindre(carole, 'carole', inviteCode);
+      await expect(ajouterMoi(carole, 'carole', g, 'Carole', '4321', 5)).rejects.toThrow(MSG_GROUPE_CLOS);
+      expect((await getDoc(doc(alice, 'groups', g, 'devices', 'carole'))).data()!.memberId).toBeNull();
+    });
+  });
+
+  describe('suppression du groupe', () => {
+    /** Groupe peuplé : dépenses (dont une avec photo), famille, groupe réutilisable, virement, historique. */
+    async function groupePeuple(extraHistorique = 0) {
+      const base = await groupeAvecBruno();
+      const { alice, g, mAlice, mBruno } = base;
+      const auteur = { memberId: mAlice, uid: 'alice' };
+      const donneesDepense = (label: string): DonneesDepense => ({
+        type: 'depense', amountCents: 2000, date: aujourdhui(), label, categoryId: null,
+        payers: [{ who: mAlice, amountCents: 2000 }],
+        beneficiaries: [{ memberId: mAlice, weightCenti: 100 }, { memberId: mBruno, weightCenti: 100 }],
+        from: null, to: null, subtype: null,
+      });
+      const photo: PhotoCompressee = { octets: new Uint8Array(500).fill(3), mime: 'image/jpeg', width: 10, height: 10 };
+      await creerDepense(alice, g, auteur, nouvelIdOperation(alice, g), donneesDepense('Avec photo'), null, photo);
+      await creerDepense(alice, g, auteur, nouvelIdOperation(alice, g), donneesDepense('Sans photo'));
+      const membres = await Promise.all([mAlice, mBruno].map((m) => lireMembre(alice, g, m)));
+      await creerFamille(alice, g, auteur, { name: 'Les A', referentId: mAlice, memberIds: [mAlice] }, membres);
+      await creerPreset(alice, g, auteur, { name: 'Tous', memberIds: [mAlice, mBruno] });
+      await admin(async (db) => {
+        await setDoc(doc(db, 'groups', g, 'settlements', 'v1'), { amountCents: 100, done: false });
+        for (let i = 0; i < extraHistorique; i += 450) {
+          const lot = writeBatch(db);
+          for (let j = i; j < Math.min(extraHistorique, i + 450); j++) lot.set(doc(db, 'groups', g, 'history', `h${j}`), { coll: 'operations', targetId: 'x', action: 'update' });
+          await lot.commit();
+        }
+      });
+      return base;
+    }
+
+    it('l’organisateur purge tout (groupe, sous-collections, téléphones, invitation désactivée, index personnel)', async () => {
+      const { alice, bruno, g, mAlice, inviteCode } = await groupePeuple();
+      expect(await nbDocs(alice, g, 'receipts')).toBe(1);
+      await demarrerSuppression(alice, g, await lireGroupe(alice, g));
+      expect((await lireGroupe(alice, g)).status).toBe('suppression');
+      expect((await getDoc(doc(alice, 'invites', inviteCode))).data()!.active).toBe(false);
+      // Plus aucune écriture normale pendant la suppression.
+      await assertFails(ajouterMembre(alice, g, { memberId: mAlice, uid: 'alice' }, { name: 'Zoé', weightCenti: 100, periods: [], order: 9 }));
+      await assertSucceeds(getDoc(doc(bruno, 'groups', g)));
+
+      const etapes: string[] = [];
+      await purgerGroupe(alice, g, 'alice', (p) => etapes.push(p.etape));
+      expect(etapes).toContain('Dépenses');
+      expect(etapes.at(-1)).toBe('Terminé');
+
+      await admin(async (db) => {
+        expect(await existe(db, `groups/${g}`)).toBe(false);
+        for (const c of COLLECTIONS) expect(await nbDocs(db, g, c), c).toBe(0);
+        for (const m of [mAlice]) expect(await existe(db, `groups/${g}/pins/${m}`)).toBe(false);
+        expect((await getDoc(doc(db, 'users', 'alice'))).data()!.groups).toEqual([]);
+        expect((await getDoc(doc(db, 'users', 'bruno'))).data()!.groups).toEqual([g]);
+        expect((await getDoc(doc(db, 'invites', inviteCode))).data()!.active).toBe(false);
+      });
+    });
+
+    it('plus de 400 documents : purge par lots', async () => {
+      const { alice, g } = await groupePeuple(950);
+      await demarrerSuppression(alice, g, await lireGroupe(alice, g));
+      await purgerGroupe(alice, g, 'alice');
+      await admin(async (db) => {
+        expect(await existe(db, `groups/${g}`)).toBe(false);
+        expect(await nbDocs(db, g, 'history')).toBe(0);
+      });
+    }, 60_000);
+
+    it('reprise après interruption : on termine avec ce qui reste', async () => {
+      const { alice, g } = await groupePeuple();
+      await demarrerSuppression(alice, g, await lireGroupe(alice, g));
+      // Interruption simulée : une partie seulement a été supprimée.
+      await admin(async (db) => {
+        for (const c of ['history', 'operations', 'receipts']) {
+          for (const d of (await getDocs(collection(db, 'groups', g, c))).docs) await deleteDoc(d.ref);
+        }
+      });
+      expect((await lireGroupe(alice, g)).status).toBe('suppression');
+      await purgerGroupe(alice, g, 'alice');
+      await admin(async (db) => {
+        expect(await existe(db, `groups/${g}`)).toBe(false);
+        for (const c of COLLECTIONS) expect(await nbDocs(db, g, c), c).toBe(0);
+      });
+    });
+
+    it('refusée à un membre (même en suppression) et à un organisateur tant que le groupe n’est pas en suppression', async () => {
+      const { alice, bruno, g } = await groupePeuple();
+      // Groupe ouvert : l'organisateur ne peut rien supprimer en masse.
+      await assertFails(deleteDoc(doc(alice, 'groups', g)));
+      await assertFails(deleteDoc(doc(alice, 'groups', g, 'members', (await getDocs(collection(alice, 'groups', g, 'members'))).docs[0]!.id)));
+      await assertFails(purgerGroupe(alice, g, 'alice'));
+      // Un membre ne peut pas passer le groupe en suppression…
+      await assertFails(updateDoc(doc(bruno, 'groups', g), { status: 'suppression' }));
+      await assertFails(demarrerSuppression(bruno, g, await lireGroupe(bruno, g)));
+      // … ni purger quand l'organisateur l'a fait.
+      await demarrerSuppression(alice, g, await lireGroupe(alice, g));
+      await assertFails(purgerGroupe(bruno, g, 'bruno'));
+      await assertFails(deleteDoc(doc(bruno, 'groups', g)));
+      await assertFails(deleteDoc(doc(bruno, 'groups', g, 'operations', (await getDocs(collection(alice, 'groups', g, 'operations'))).docs[0]!.id)));
+      await admin(async (db) => {
+        expect(await existe(db, `groups/${g}`)).toBe(true);
+        expect(await nbDocs(db, g, 'members')).toBe(2);
+        expect(await nbDocs(db, g, 'operations')).toBe(2);
+      });
+    });
+
+    it('un co-organisateur peut aussi purger', async () => {
+      const { alice, bruno, g, mAlice, mBruno } = await groupePeuple();
+      await definirOrganisateurs(alice, g, { memberId: mAlice, uid: 'alice' }, await lireGroupe(alice, g), [mAlice, mBruno]);
+      await demarrerSuppression(bruno, g, await lireGroupe(bruno, g));
+      await purgerGroupe(bruno, g, 'bruno');
+      await admin(async (db) => expect(await existe(db, `groups/${g}`)).toBe(false));
+    });
   });
 });

@@ -99,7 +99,9 @@ service cloud.firestore {
       allow update: if
         ( isOrganizer(g)
           && request.resource.data.createdByUid == resource.data.createdByUid
-          && request.resource.data.organizers.size() >= 1 )
+          && request.resource.data.organizers is list
+          && request.resource.data.organizers.size() >= 1
+          && request.resource.data.organizers.size() <= 20 )
         ||
         ( isMember(g) && myId(g) != null && resource.data.status == 'ouvert'
           && changed().hasOnly(['name', 'categories', 'potHolderId',

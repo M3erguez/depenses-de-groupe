@@ -12,6 +12,7 @@ import { FormTransfert } from './FormTransfert';
 import { Historique, HistoriqueElement } from './Historique';
 import { Membres } from './Membres';
 import { NouveauGroupe } from './NouveauGroupe';
+import { Reglages } from './Reglages';
 import { RejoindreLien, SaisirCode } from './Rejoindre';
 import { Soldes } from './Soldes';
 
@@ -27,6 +28,7 @@ export function App() {
         <Route path="/groupe/:g/nom">{(p) => <ChoisirNom key={p.g} params={p as { g: string }} />}</Route>
         <Route path="/groupe/:g/inviter">{(p) => <Membres key={p.g} params={p as { g: string }} inviter />}</Route>
         <Route path="/groupe/:g/membres">{(p) => <Membres key={p.g} params={p as { g: string }} />}</Route>
+        <Route path="/groupe/:g/reglages">{(p) => <Reglages key={p.g} params={p as { g: string }} />}</Route>
         <Route path="/groupe/:g/historique/:coll/:id">
           {(p) => <HistoriqueElement key={`${p.g}/${p.coll}/${p.id}`} params={p as { g: string; coll: string; id: string }} />}
         </Route>
