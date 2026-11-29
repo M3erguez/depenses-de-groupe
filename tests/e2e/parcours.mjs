@@ -734,6 +734,10 @@ try {
       assert.ok(l.gauche >= 0 && l.droite <= 360, `onglet dans l’écran (${l.gauche}-${l.droite})`);
       assert.equal(l.coupe, false, 'libellé non coupé');
     }
+    const tailles = await A.page.locator('.boutons-ajout .bouton').evaluateAll((l) => l.map((a) => { const r = a.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; }));
+    assert.equal(tailles.length, 2);
+    assert.ok(tailles[1].w < tailles[0].w / 2, `« + Transfert » (${tailles[1].w}px) bien plus petit que « + Dépense » (${tailles[0].w}px)`);
+    assert.ok(tailles[1].h >= 44 && tailles[1].h <= 48, 'zone tactile conservée');
     await A.page.screenshot({ path: `${CAPTURES}/26-onglets-360.png` });
     await A.page.setViewportSize({ width: 390, height: 844 });
   });

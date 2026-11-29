@@ -178,9 +178,9 @@ button.retour { background: none; border: 0; font: inherit; font-weight: 600; cu
 .point-alerte { position: absolute; top: 4px; right: 22%; width: 0.7rem; height: 0.7rem; border-radius: 50%; background: #d93025; border: 2px solid var(--carte); }
 
 /* Étape 6 : cagnotte et transferts */
-.boutons-ajout { display: flex; gap: 0.5rem; }
-.boutons-ajout .bouton:first-child { flex: 3; }
-.boutons-ajout .bouton.secondaire { flex: 2; }
+.boutons-ajout { display: flex; align-items: center; gap: 0.5rem; }
+.boutons-ajout .bouton:first-child { flex: 1; }
+.boutons-ajout .bouton.secondaire { flex: none; min-height: 44px; padding: 0.4rem 0.8rem; font-size: 0.875rem; font-weight: 500; border-color: var(--bord); color: var(--discret); }
 .titre-formulaire { font-size: 1.2rem; margin: 0; }
 .caisse { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; text-align: center; }
 .caisse-montant { font-size: 2.4rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
