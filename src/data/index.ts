@@ -6,3 +6,6 @@ export * from './dates';
 export * from './membres';
 export * from './depenses';
 export * from './operations';
+export * from './historique';
+export * from './versions';
+export * from './synchro';

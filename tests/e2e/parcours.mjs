@@ -488,6 +488,173 @@ try {
     await B.page.screenshot({ path: `${CAPTURES}/10-mes-groupes.png` });
   });
 
+  // ---------------------------------------------------------------- étape 5 : hors ligne et historique
+  const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
+  /** Attend qu'une condition sur le serveur (émulateur) soit vraie. */
+  async function attendreServeur(nom, f) {
+    const t0 = Date.now();
+    for (;;) {
+      if (await f()) return;
+      assert.ok(Date.now() - t0 < 30000, nom);
+      await attendre(400);
+    }
+  }
+  const opsServeur = async (grp) => (await adminFs(`groups/${grp}/operations`)).documents ?? [];
+  const opPain = async () => (await opsServeur(g)).find((d) => d.fields.label?.stringValue === 'Pain');
+  const synchro = (page) => page.getByTestId('synchro');
+  const ouvrirHistorique = (page) => page.getByRole('link', { name: 'Historique', exact: true }).click();
+  const carteVacances = (page) => page.getByRole('link', { name: /^Vacances/ });
+
+  await verifier('B visite « Vacances » (plus de 2 s) puis revient à « Mes groupes » : aucune nouveauté', async () => {
+    await carteVacances(B.page).click();
+    await B.page.getByText('Aucune dépense pour l’instant.').waitFor();
+    await synchro(B.page).getByText('Synchronisé').waitFor();
+    await attendre(2600);
+    await B.page.goto(BASE);
+    await carteVacances(B.page).waitFor();
+    await attendre(1000);
+    assert.equal(await B.page.getByTestId('nouveautes').count(), 0);
+  });
+
+  await verifier('A ajoute « Pain » 10 € ; l’indicateur affiche « Synchronisé »', async () => {
+    await A.page.goto(`${BASE}#/groupe/${g}`);
+    await A.page.getByRole('link', { name: '+ Dépense' }).click();
+    await A.page.getByLabel('Montant (€)').fill('10');
+    await A.page.getByLabel('Libellé (facultatif)').fill('Pain');
+    await A.page.getByRole('button', { name: 'Enregistrer' }).click();
+    await ligneDepense(A.page, 'Pain').waitFor();
+    await synchro(A.page).getByText('Synchronisé').waitFor();
+    await attendreServeur('Pain jamais synchronisé', async () => !!(await opPain()));
+  });
+
+  await verifier('badge : « 1 nouveauté depuis votre dernière visite » sur « Mes groupes » de B', async () => {
+    await B.page.getByTestId('nouveautes').getByText('1 nouveauté depuis votre dernière visite').waitFor();
+    await B.page.screenshot({ path: `${CAPTURES}/20-badge-mes-groupes.png` });
+  });
+
+  await verifier('B ouvre le groupe : badge + « Pain » mis en évidence, même après 2 s et un changement d’onglet', async () => {
+    await carteVacances(B.page).click();
+    await B.page.getByTestId('nouveautes').getByText('1 nouveauté depuis votre dernière visite').waitFor();
+    const l = ligneDepense(B.page, 'Pain');
+    await l.getByText('Nouvelle', { exact: true }).waitFor();
+    assert.match(await l.getAttribute('class'), /nouveau/);
+    await B.page.screenshot({ path: `${CAPTURES}/21-nouveautes-groupe.png` });
+    await attendre(2600);
+    await B.page.getByRole('link', { name: 'Soldes', exact: true }).click();
+    await B.page.getByRole('link', { name: 'Dépenses', exact: true }).click();
+    await ligneDepense(B.page, 'Pain').getByText('Nouvelle', { exact: true }).waitFor();
+  });
+
+  await verifier('prochain passage de B : plus de badge ni de mise en évidence', async () => {
+    await B.page.goto(BASE);
+    await carteVacances(B.page).waitFor();
+    await attendre(1000);
+    assert.equal(await B.page.getByTestId('nouveautes').count(), 0);
+    await carteVacances(B.page).click();
+    await ligneDepense(B.page, 'Pain').waitFor();
+    await attendre(500);
+    assert.equal(await ligneDepense(B.page, 'Pain').getByText('Nouvelle', { exact: true }).count(), 0);
+    assert.equal(await B.page.getByTestId('nouveautes').count(), 0);
+    // La dernière visite est aussi notée sur le document du téléphone.
+    const devs = (await adminFs(`groups/${g}/devices`)).documents;
+    assert.ok(devs.some((d) => d.fields.lastSeenAt?.timestampValue), 'devices.lastSeenAt');
+  });
+
+  await verifier('hors ligne des deux côtés : A met « Pain » à 12 €, B à 15 € ; rien n’arrive au serveur', async () => {
+    await A.ctx.setOffline(true);
+    await B.ctx.setOffline(true);
+    await synchro(A.page).getByText('Hors ligne').waitFor();
+    await ligneDepense(A.page, 'Pain').click();
+    await A.page.getByLabel('Montant (€)').fill('12');
+    await A.page.getByRole('button', { name: 'Enregistrer' }).click();
+    await synchro(A.page).getByText('Hors ligne · En attente (1)').waitFor();
+    assert.match(normaliser(await ligneDepense(A.page, 'Pain').innerText()), /12,00 €/);
+    await A.page.screenshot({ path: `${CAPTURES}/22-hors-ligne-en-attente.png` });
+    await ligneDepense(B.page, 'Pain').click();
+    await B.page.getByLabel('Montant (€)').fill('15');
+    await B.page.getByRole('button', { name: 'Enregistrer' }).click();
+    await synchro(B.page).getByText('Hors ligne · En attente (1)').waitFor();
+    await attendre(1500);
+    assert.equal((await opPain()).fields.amountCents.integerValue, '1000');
+  });
+
+  await verifier('reconnexion de A puis de B : la version de B gagne (dernière écriture)', async () => {
+    await A.ctx.setOffline(false);
+    await attendreServeur('modification de A jamais reçue', async () => (await opPain()).fields.amountCents.integerValue === '1200');
+    await synchro(A.page).getByText('Synchronisé').waitFor({ timeout: 30000 });
+    await B.ctx.setOffline(false);
+    await attendreServeur('modification de B jamais reçue', async () => (await opPain()).fields.amountCents.integerValue === '1500');
+    await synchro(B.page).getByText('Synchronisé').waitFor({ timeout: 30000 });
+    await ligneDepense(A.page, 'Pain').getByText(/15,00/).waitFor();
+  });
+
+  await verifier('historique de A : « Alice a modifié la dépense Pain (10,00 € → 12,00 €) » marquée « Version écrasée »', async () => {
+    await ligneDepense(A.page, 'Pain').getByTestId('conflit').getByText('Modifiée en même temps par Bruno').waitFor();
+    await ouvrirHistorique(A.page);
+    const ecrasee = A.page.getByTestId('ligne-historique').filter({ hasText: 'Version écrasée' });
+    await ecrasee.waitFor();
+    assert.equal(await ecrasee.count(), 1);
+    assert.match(normaliser(await ecrasee.innerText()), /^Alice a modifié la dépense Pain \(10,00 € → 12,00 €\) – \S+\. \d\d\/\d\d \d\d:\d\d/);
+    await A.page.getByTestId('ligne-historique').filter({ hasText: /Bruno a modifié la dépense Pain \(10,00.€ → 15,00.€\)/ }).waitFor();
+    await A.page.screenshot({ path: `${CAPTURES}/23-historique.png`, fullPage: true });
+  });
+
+  await verifier('« Voir l’historique » de la dépense → « Revenir à cette version » (12 €)', async () => {
+    await A.page.getByRole('link', { name: 'Dépenses', exact: true }).click();
+    await ligneDepense(A.page, 'Pain').click();
+    await A.page.getByTestId('conflit').waitFor();
+    await A.page.getByRole('link', { name: 'Voir l’historique' }).click();
+    const versions = A.page.getByTestId('version');
+    await versions.first().waitFor();
+    assert.equal(await versions.count(), 3);
+    const ecrasee = versions.filter({ hasText: 'Version écrasée' });
+    await ecrasee.getByText('Bruno a modifié en même temps, sa version a été gardée', { exact: false }).waitFor();
+    await A.page.screenshot({ path: `${CAPTURES}/24-versions.png`, fullPage: true });
+    await ecrasee.getByRole('button', { name: 'Revenir à cette version' }).click();
+    await A.page.getByText('Version rétablie').waitFor();
+    await attendreServeur('retour à la version jamais reçu', async () => {
+      const op = await opPain();
+      return op.fields.amountCents.integerValue === '1200' && op.fields.rev.integerValue === '3';
+    });
+    await versions.filter({ hasText: /Alice a rétabli une version précédente de la dépense Pain \(15,00.€ → 12,00.€\)/ }).getByText('Version actuelle').waitFor();
+    const hist = (await adminFs(`groups/${g}/history`)).documents.map((d) => d.fields.action.stringValue);
+    assert.ok(hist.includes('revert'), 'entrée revert');
+  });
+
+  await verifier('après le retour : plus de badge « modifiée en même temps », B voit 12 €', async () => {
+    await A.page.getByRole('link', { name: 'Dépenses', exact: true }).click();
+    await ligneDepense(A.page, 'Pain').getByText(/12,00/).waitFor();
+    assert.equal(await ligneDepense(A.page, 'Pain').getByTestId('conflit').count(), 0);
+    await ligneDepense(B.page, 'Pain').getByText(/12,00/).waitFor();
+  });
+
+  await verifier('corbeille : A supprime « Pain », le retrouve dans la corbeille et le restaure', async () => {
+    await ligneDepense(A.page, 'Pain').click();
+    await A.page.getByRole('button', { name: 'Supprimer cette dépense' }).click();
+    await A.page.getByRole('button', { name: 'Confirmer la suppression' }).click();
+    await A.page.getByText('Aucune dépense pour l’instant.').waitFor();
+    await ouvrirHistorique(A.page);
+    await A.page.getByTestId('ligne-historique').first().getByText(/^Alice a supprimé la dépense Pain \(12,00/).waitFor();
+    await A.page.getByRole('tab', { name: 'Corbeille' }).click();
+    const item = A.page.getByTestId('supprime').filter({ hasText: 'Pain' });
+    await item.getByText(/Supprimée par Alice/).waitFor();
+    await A.page.screenshot({ path: `${CAPTURES}/25-corbeille.png` });
+    await item.getByRole('button', { name: 'Restaurer' }).click();
+    await A.page.getByText('La corbeille est vide.').waitFor();
+    await A.page.getByRole('link', { name: 'Dépenses', exact: true }).click();
+    await ligneDepense(A.page, 'Pain').getByText(/12,00/).waitFor();
+    await attendreServeur('restauration jamais reçue', async () => (await opPain()).fields.deleted.booleanValue === false);
+    await ouvrirHistorique(A.page);
+    await A.page.getByTestId('ligne-historique').first().getByText(/^Alice a restauré la dépense Pain/).waitFor();
+  });
+
+  await verifier('historique d’un membre : « Voir l’historique » depuis sa fiche', async () => {
+    await ouvrirMembres(A.page);
+    await carte(A.page, 'Bruno').click();
+    await A.page.getByRole('link', { name: 'Voir l’historique' }).click();
+    await A.page.getByTestId('version').filter({ hasText: 'Bruno a ajouté le membre Bruno' }).waitFor();
+  });
+
   console.log('\nParcours de bout en bout : tout est passé.');
 } catch (e) {
   console.error('\nÉCHEC :', e);

@@ -1,6 +1,8 @@
 import { useMemo } from 'preact/hooks';
 import { computeBalances, formatEuros } from '../calc';
 import { categoriesEffectives, groupesParJour, libelleDepense, libelleJour, texteBeneficiaires, textePayeurs, totalSejour } from '../data/depenses';
+import { enMs, estNouveau } from '../data/historique';
+import { BadgeConflit, useConflitsDepenses } from './Historique';
 import { PageGroupe, type DonneesGroupe } from './PageGroupe';
 
 function ListeDepenses({ d }: { d: DonneesGroupe }) {
@@ -13,6 +15,7 @@ function ListeDepenses({ d }: { d: DonneesGroupe }) {
   const jours = groupesParJour(operations);
   const total = totalSejour(operations, new Set(incoherentes.keys()));
   const nbDepenses = jours.reduce((n, j) => n + j.operations.length, 0);
+  const conflits = useConflitsDepenses(g);
 
   return (
     <>
@@ -33,6 +36,9 @@ function ListeDepenses({ d }: { d: DonneesGroupe }) {
           <li class="jour-date discret">{libelleJour(j.date)}</li>
           {j.operations.map((op) => {
             const probleme = incoherentes.get(op.id);
+            const nouveau = estNouveau(op, d.vuAvant, d.uid);
+            const creee = nouveau && (enMs(op.createdAt) ?? 0) > (d.vuAvant ?? 0);
+            const conflit = conflits.get(op.id);
             const contenu = (
               <>
                 <span class="ligne-membre">
@@ -42,6 +48,8 @@ function ListeDepenses({ d }: { d: DonneesGroupe }) {
                 <span class="discret">
                   {textePayeurs(op.payers, nomDe)} · {texteBeneficiaires((op.beneficiaries ?? []).length)}
                 </span>
+                {nouveau && <span class="badge-nouveau">{creee ? 'Nouvelle' : 'Modifiée'}</span>}
+                {conflit && <BadgeConflit auteurs={conflit} d={d} />}
                 {probleme !== undefined && (
                   <span class="a-corriger" title={probleme}>
                     À corriger : {probleme}
@@ -50,7 +58,7 @@ function ListeDepenses({ d }: { d: DonneesGroupe }) {
               </>
             );
             return (
-              <li key={op.id} data-testid="depense">
+              <li key={op.id} data-testid="depense" class={nouveau ? 'nouveau' : undefined}>
                 {peutEcrire ? (
                   <a class="ligne-depense" href={`#/groupe/${g}/depense/${op.id}`}>
                     {contenu}

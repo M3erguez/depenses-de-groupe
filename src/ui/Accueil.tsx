@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'preact/hooks';
-import { etatConnexion, uid } from '../data/firebase';
-import { estStandalone, iphoneNonInstalle, useDocument, useEnLigne } from './outils';
+import { collection, query, Timestamp, where } from 'firebase/firestore';
+import { db, etatConnexion, uid } from '../data/firebase';
+import { compterNouveautes, enMs, texteNouveautes, type DocAudite } from '../data/historique';
+import { lireVu, terminerVisites } from './nouveautes';
+import { estStandalone, iphoneNonInstalle, useDocument, useEnLigne, useRequete } from './outils';
 import { InstructionsIphone } from './Rejoindre';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -8,13 +11,38 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
+/**
+ * Nouveautés d'un groupe depuis la dernière visite : seuls les documents modifiés après ce repère
+ * sont lus (`where('updatedAt', '>', …)`), puis on écarte ceux modifiés par ce téléphone.
+ */
+function useNouveautes(g: string): number {
+  const u = uid.value;
+  const local = lireVu(g);
+  const tel = useDocument<{ lastSeenAt?: unknown }>(u && local === null ? `groups/${g}/devices/${u}` : null);
+  const depuis = local ?? enMs(tel.data?.lastSeenAt);
+  const cle = (c: string) => (u && depuis !== null ? `${c}-${g}-${depuis}` : null);
+  const requete = (c: string) => () => query(collection(db!, 'groups', g, c), where('updatedAt', '>', Timestamp.fromMillis(depuis!)));
+  const ops = useRequete<DocAudite>(cle('operations'), requete('operations'));
+  const membres = useRequete<DocAudite>(cle('members'), requete('members'));
+  const familles = useRequete<DocAudite>(cle('families'), requete('families'));
+  const presets = useRequete<DocAudite>(cle('presets'), requete('presets'));
+  const docs = [ops, membres, familles, presets].flatMap((l) => l.data ?? []);
+  return compterNouveautes(docs, depuis, u);
+}
+
 function CarteGroupe({ id }: { id: string }) {
   const { data, refuse } = useDocument<{ name: string }>(`groups/${id}`);
+  const n = useNouveautes(id);
   if (refuse) return <li class="carte discret">Accès retiré</li>;
   return (
     <li>
-      <a class="carte carte-lien" href={`#/groupe/${id}`}>
-        {data?.name ?? '…'}
+      <a class="carte carte-lien carte-groupe" href={`#/groupe/${id}`}>
+        <span>{data?.name ?? '…'}</span>
+        {n > 0 && (
+          <span class="nouveautes" data-testid="nouveautes">
+            {texteNouveautes(n)}
+          </span>
+        )}
       </a>
     </li>
   );
@@ -38,6 +66,9 @@ function MesGroupes() {
 export function Accueil() {
   const enLigne = useEnLigne();
   const [invite, setInvite] = useState<BeforeInstallPromptEvent | null>(null);
+
+  // Retour à « Mes groupes » : la prochaine entrée dans un groupe est une nouvelle visite.
+  useEffect(() => terminerVisites(), []);
 
   useEffect(() => {
     const h = (e: Event) => {

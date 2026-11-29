@@ -6,6 +6,7 @@ import { ChoisirNom } from './ChoisirNom';
 import { Demo } from './Demo';
 import { Groupe } from './Groupe';
 import { FormDepense } from './FormDepense';
+import { Historique, HistoriqueElement } from './Historique';
 import { Membres } from './Membres';
 import { NouveauGroupe } from './NouveauGroupe';
 import { RejoindreLien, SaisirCode } from './Rejoindre';
@@ -23,6 +24,10 @@ export function App() {
         <Route path="/groupe/:g/nom">{(p) => <ChoisirNom key={p.g} params={p as { g: string }} />}</Route>
         <Route path="/groupe/:g/inviter">{(p) => <Groupe key={p.g} params={p as { g: string }} inviter />}</Route>
         <Route path="/groupe/:g/membres">{(p) => <Membres key={p.g} params={p as { g: string }} />}</Route>
+        <Route path="/groupe/:g/historique/:coll/:id">
+          {(p) => <HistoriqueElement key={`${p.g}/${p.coll}/${p.id}`} params={p as { g: string; coll: string; id: string }} />}
+        </Route>
+        <Route path="/groupe/:g/historique">{(p) => <Historique key={p.g} params={p as { g: string }} />}</Route>
         <Route path="/groupe/:g/soldes">{(p) => <Soldes key={p.g} params={p as { g: string }} />}</Route>
         <Route path="/groupe/:g/depense/:id">{(p) => <FormDepense key={`${p.g}/${p.id}`} params={p as { g: string; id: string }} />}</Route>
         <Route path="/groupe/:g">{(p) => <Groupe key={p.g} params={p as { g: string }} />}</Route>

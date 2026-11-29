@@ -29,6 +29,7 @@ import {
 import { messageRefus } from '../data/membres';
 import { creerDepense, modifierDepense, nouvelIdOperation, supprimerDepense } from '../data/operations';
 import { lancer } from './ecriture';
+import { BadgeConflit, useConflitsDepenses } from './Historique';
 import { PageGroupe, type DonneesGroupe } from './PageGroupe';
 
 function Formulaire({ d, existante }: { d: DonneesGroupe; existante: Operation | null }) {
@@ -50,6 +51,7 @@ function Formulaire({ d, existante }: { d: DonneesGroupe; existante: Operation |
   const alertePresence = avertissementPresence(membres, etat.date);
   const retraites = new Set(membres.filter((m) => m.removed).map((m) => m.id));
   const retour = () => naviguer(`/groupe/${g}`);
+  const conflit = useConflitsDepenses(g).get(opId);
 
   const enregistrer = (e: Event) => {
     e.preventDefault();
@@ -70,6 +72,14 @@ function Formulaire({ d, existante }: { d: DonneesGroupe; existante: Operation |
 
   return (
     <form class="formulaire" onSubmit={enregistrer} noValidate>
+      {existante && (
+        <div class="actions-ligne">
+          {conflit && <BadgeConflit auteurs={conflit} d={d} />}
+          <a class="lien-bouton" href={`#/groupe/${g}/historique/operations/${existante.id}`}>
+            Voir l’historique
+          </a>
+        </div>
+      )}
       <label>
         Montant (€)
         <input

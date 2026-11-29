@@ -212,20 +212,39 @@ service cloud.firestore {
 }
 ```
 
-## 2. Index composite (pas nécessaire tout de suite)
+## 2. Créer l'index de l'historique
 
-L'historique d'un élément (étape 5 du développement) aura besoin d'un index. Vous pouvez le créer dès maintenant :
+L'écran « Voir l'historique » d'une dépense ou d'un membre lit toutes ses versions dans l'ordre
+(`where('targetId', '==', …)` puis tri par `at`). Firestore exige pour cela un **index composite**.
+Sans lui, l'app affiche quand même les versions (triées sur le téléphone) avec le message
+« L'index de l'historique n'est pas encore créé dans Firebase… » : il faut alors le créer une fois.
 
-1. Dans **Firestore Database**, cliquez sur l'onglet **Index**.
-2. Choisissez **Composite**, puis **Créer un index** (ou **Ajouter un index**).
-3. Remplissez :
-   - **ID de la collection** : `history`
-   - Champ 1 : `targetId` → **Croissant**
-   - Champ 2 : `at` → **Croissant**
-   - **Champ d'application de la requête** : **Collection**
-4. Cliquez sur **Créer**. La création prend quelques minutes (état « En cours de création », puis « Activé »).
+1. Ouvrez https://console.firebase.google.com et choisissez le projet **depenses-de-groupe**.
+2. Dans le menu de gauche, cliquez sur **Firestore Database**.
+3. En haut, cliquez sur l'onglet **Index**.
+4. Restez sur **Composite** (c'est l'onglet affiché par défaut), puis cliquez sur **Ajouter un index** (selon la version : **Créer un index**).
+5. Remplissez :
+   - **ID de la collection** : `history` (copiez-le depuis le bloc ci-dessous)
+   - **Champ 1** : `targetId` → **Croissant**
+   - cliquez sur **Ajouter un champ**, puis **Champ 2** : `at` → **Croissant**
+   - **Champ d'application de la requête** (ou « Portée ») : **Collection**
+6. Cliquez sur **Créer** (ou **Enregistrer**). L'index passe par « En cours de création » puis **Activé** (quelques minutes).
 
-Si vous ne le faites pas maintenant : au moment où l'app en aura besoin, Firebase renverra une erreur contenant un lien qui crée cet index en un clic (le lien s'ouvre dans la console Firebase ; il suffit de cliquer sur **Créer**).
+```
+history
+```
+
+Pourquoi « Collection » et pas « Groupe de collections » : `history` est une sous-collection
+(`groups/{groupe}/history`) et l'app interroge toujours l'historique d'**un** groupe précis.
+La portée « Collection » suffit pour ce cas ; « Groupe de collections » ne servirait que pour
+chercher dans l'historique de tous les groupes à la fois, ce que l'app ne fait jamais.
+
+Autre méthode : quand l'index manque, Firebase écrit dans la console du navigateur (outils de
+développement, onglet **Console**) un message « Index Firestore manquant pour l'historique » qui
+contient un lien `https://console.firebase.google.com/…` : ce lien ouvre le formulaire déjà rempli,
+il suffit de cliquer sur **Créer**.
+
+Cet index est aussi déclaré dans `firestore.indexes.json` (référence du projet).
 
 ## 3. À vérifier une fois (si ce n'est pas déjà fait)
 

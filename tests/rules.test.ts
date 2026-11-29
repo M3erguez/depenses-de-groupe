@@ -15,9 +15,14 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
+  orderBy,
+  query,
+  Timestamp,
+  where,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -56,6 +61,8 @@ import {
 import { aujourdhui } from '../src/data/dates';
 import { CATEGORIES_PAR_DEFAUT, type DonneesDepense, type Operation } from '../src/data/depenses';
 import { creerDepense, modifierDepense, nouvelIdOperation, supprimerDepense } from '../src/data/operations';
+import { marquerVuServeur, restaurer, restaurerFamille, revenirAVersion } from '../src/data/versions';
+import { detecterConflits, type EntreeHistorique } from '../src/data/historique';
 
 let env: RulesTestEnvironment;
 
@@ -744,5 +751,140 @@ describe('étape 4 : dépenses (opérations)', () => {
     const { alice, g, mAlice, mBruno } = await groupeAvecBruno();
     await creerDepense(alice, g, { memberId: mAlice, uid: 'alice' }, nouvelIdOperation(alice, g), donnees(mAlice, mBruno));
     await assertFails(getDocs(collection(tel('etranger'), 'groups', g, 'operations')));
+  });
+});
+
+describe('étape 5 : historique, versions, corbeille, dernière visite', () => {
+  const depense = (mAlice: string, extra: Partial<DonneesDepense> = {}): DonneesDepense => ({
+    type: 'depense', amountCents: 1000, date: aujourdhui(), label: 'Pain', categoryId: null,
+    payers: [{ who: mAlice, amountCents: 1000 }], beneficiaries: [{ memberId: mAlice, weightCenti: 100 }],
+    from: null, to: null, subtype: null, ...extra,
+  });
+  const lireOp = async (db: Firestore, g: string, id: string) =>
+    ({ ...(await getDoc(doc(db, 'groups', g, 'operations', id))).data(), id }) as unknown as Operation;
+  const versions = async (db: Firestore, g: string, id: string) =>
+    (await getDocs(query(collection(db, 'groups', g, 'history'), where('targetId', '==', id), orderBy('at')))).docs.map(
+      (d) => ({ ...d.data(), id: d.id }) as unknown as EntreeHistorique,
+    );
+
+  it('conflit : deux modifications parties de la même version, puis « Revenir à cette version » (revert)', async () => {
+    const { alice, bruno, g, mAlice, mBruno } = await groupeAvecBruno();
+    const parAlice = { memberId: mAlice, uid: 'alice' };
+    const parBruno = { memberId: mBruno, uid: 'bruno' };
+    const id = nouvelIdOperation(alice, g);
+    await assertSucceeds(creerDepense(alice, g, parAlice, id, depense(mAlice)));
+    const base = await lireOp(alice, g, id);
+    // Les deux téléphones partent de rev 1 (hors ligne) : Alice d'abord, Bruno ensuite (il gagne).
+    await assertSucceeds(modifierDepense(alice, g, parAlice, base, depense(mAlice, { amountCents: 1200, payers: [{ who: mAlice, amountCents: 1200 }] })));
+    await assertSucceeds(modifierDepense(bruno, g, parBruno, base, depense(mAlice, { amountCents: 1500, payers: [{ who: mAlice, amountCents: 1500 }] })));
+    expect(await lireOp(alice, g, id)).toMatchObject({ amountCents: 1500, rev: 2 });
+
+    const v = await versions(alice, g, id);
+    expect(v.map((e) => e.action)).toEqual(['create', 'update', 'update']);
+    const { ecrasees } = detecterConflits(v);
+    const ecrasee = v.find((e) => ecrasees.has(e.id))!;
+    expect(ecrasee).toMatchObject({ by: mAlice, baseRev: 1 });
+
+    await assertSucceeds(revenirAVersion(alice, g, parAlice, await lireOp(alice, g, id), ecrasee, { organisateur: true })!);
+    expect(await lireOp(alice, g, id)).toMatchObject({ amountCents: 1200, rev: 3, updatedBy: mAlice, updatedByUid: 'alice' });
+    const apres = await versions(alice, g, id);
+    expect(apres[apres.length - 1]).toMatchObject({ action: 'revert', baseRev: 2, by: mAlice });
+    expect(detecterConflits(apres).ecrasees.size).toBe(1);
+    // Déjà dans cet état : rien à écrire.
+    expect(revenirAVersion(alice, g, parAlice, await lireOp(alice, g, id), ecrasee, { organisateur: true })).toBeNull();
+  });
+
+  it('revert d’un membre par un non-organisateur : `removed` n’est pas réécrit, le reste oui', async () => {
+    const { alice, bruno, g, mAlice, mBruno } = await groupeAvecBruno();
+    const m0 = { ...(await getDoc(doc(alice, 'groups', g, 'members', mBruno))).data(), id: mBruno } as unknown as Membre;
+    await assertSucceeds(modifierMembre(alice, g, { memberId: mAlice, uid: 'alice' }, m0, { weightCenti: 50 }));
+    const m1 = { ...(await getDoc(doc(alice, 'groups', g, 'members', mBruno))).data(), id: mBruno } as unknown as Membre;
+    await assertSucceeds(retirerMembre(alice, g, { memberId: mAlice, uid: 'alice' }, m1));
+    const v = await versions(bruno, g, mBruno);
+    const premiere = v.find((e) => e.action === 'create')!;
+    const actuel = { ...(await getDoc(doc(bruno, 'groups', g, 'members', mBruno))).data(), id: mBruno } as never;
+    await assertSucceeds(revenirAVersion(bruno, g, { memberId: mBruno, uid: 'bruno' }, actuel, premiere, { organisateur: false })!);
+    const apres = (await getDoc(doc(alice, 'groups', g, 'members', mBruno))).data()!;
+    expect(apres).toMatchObject({ weightCenti: 100, removed: true });
+  });
+
+  it('corbeille : restauration d’une dépense (restore) ; refusée si le groupe est clos', async () => {
+    const { alice, bruno, g, mAlice, mBruno } = await groupeAvecBruno();
+    const id = nouvelIdOperation(alice, g);
+    await assertSucceeds(creerDepense(alice, g, { memberId: mAlice, uid: 'alice' }, id, depense(mAlice)));
+    await assertSucceeds(supprimerDepense(alice, g, { memberId: mAlice, uid: 'alice' }, await lireOp(alice, g, id)));
+    await assertSucceeds(restaurer(bruno, g, { memberId: mBruno, uid: 'bruno' }, 'operations', await lireOp(bruno, g, id)));
+    expect(await lireOp(alice, g, id)).toMatchObject({ deleted: false, deletedAt: null, deletedBy: null, rev: 3, updatedBy: mBruno });
+    expect((await versions(alice, g, id)).map((e) => e.action)).toEqual(['create', 'delete', 'restore']);
+
+    await assertSucceeds(supprimerDepense(alice, g, { memberId: mAlice, uid: 'alice' }, await lireOp(alice, g, id)));
+    await admin((db) => updateDoc(doc(db, 'groups', g), { status: 'clos' }));
+    await assertFails(restaurer(bruno, g, { memberId: mBruno, uid: 'bruno' }, 'operations', await lireOp(bruno, g, id)));
+  });
+
+  it('corbeille : une famille restaurée retrouve ses membres ; un groupe réutilisable aussi', async () => {
+    const { alice, g, mAlice, mBruno } = await groupeAvecBruno();
+    const auteur = { memberId: mAlice, uid: 'alice' };
+    const tous = async () => (await getDocs(collection(alice, 'groups', g, 'members'))).docs.map((d) => ({ ...d.data(), id: d.id }) as unknown as Membre);
+    await assertSucceeds(creerFamille(alice, g, auteur, { name: 'Martin', referentId: mAlice, memberIds: [mAlice, mBruno] }, await tous()));
+    const lireF = async () => {
+      const s = (await getDocs(collection(alice, 'groups', g, 'families'))).docs[0]!;
+      return { ...s.data(), id: s.id } as unknown as Famille;
+    };
+    await assertSucceeds(supprimerFamille(alice, g, auteur, await lireF(), await tous()));
+    expect((await lireF()) as unknown as Record<string, unknown>).toMatchObject({ deleted: true, memberIdsSupprimes: expect.arrayContaining([mAlice, mBruno]) });
+    expect((await tous()).every((m) => m.familyId === null)).toBe(true);
+    await assertSucceeds(restaurerFamille(alice, g, auteur, await lireF(), await tous()));
+    const f = await lireF();
+    expect(f).toMatchObject({ deleted: false });
+    expect((await tous()).filter((m) => m.familyId === f.id)).toHaveLength(2);
+
+    await assertSucceeds(creerPreset(alice, g, auteur, { name: 'Cuisiniers', memberIds: [mBruno] }));
+    const lireP = async () => {
+      const s = (await getDocs(collection(alice, 'groups', g, 'presets'))).docs[0]!;
+      return { ...s.data(), id: s.id } as unknown as Preset;
+    };
+    await assertSucceeds(supprimerPreset(alice, g, auteur, await lireP()));
+    await assertSucceeds(restaurer(alice, g, auteur, 'presets', await lireP()));
+    expect(await lireP()).toMatchObject({ deleted: false, rev: 3 });
+  });
+
+  it('entrées d’historique revert / restore acceptées ; jamais modifiées ni supprimées (même par l’organisateur)', async () => {
+    const { alice, g, mAlice } = await groupeAvecBruno();
+    const entree = (action: string) => ({
+      coll: 'operations', targetId: 'x', action, before: null, after: null, baseRev: 2,
+      by: mAlice, byUid: 'alice', at: serverTimestamp(), clientAt: Date.now(),
+    });
+    await assertSucceeds(setDoc(doc(alice, 'groups', g, 'history', 'r1'), entree('revert')));
+    await assertSucceeds(setDoc(doc(alice, 'groups', g, 'history', 'r2'), entree('restore')));
+    await assertFails(updateDoc(doc(alice, 'groups', g, 'history', 'r1'), { action: 'update' }));
+    await assertFails(setDoc(doc(alice, 'groups', g, 'history', 'r1'), entree('delete')));
+    await assertFails(deleteDoc(doc(alice, 'groups', g, 'history', 'r1')));
+    expect((await getDoc(doc(alice, 'groups', g, 'history', 'r1'))).data()!.action).toBe('revert');
+  });
+
+  it('lastSeenAt : chaque téléphone met à jour le sien, jamais celui d’un autre ni avec d’autres champs', async () => {
+    const { alice, bruno, g } = await groupeAvecBruno();
+    await assertSucceeds(marquerVuServeur(bruno, g, 'bruno'));
+    const d = (await getDoc(doc(bruno, 'groups', g, 'devices', 'bruno'))).data()!;
+    expect(d.lastSeenAt).toBeInstanceOf(Timestamp);
+    await assertFails(marquerVuServeur(bruno, g, 'alice'));
+    await assertFails(updateDoc(doc(bruno, 'groups', g, 'devices', 'bruno'), { lastSeenAt: serverTimestamp(), revoked: true }));
+    await assertFails(updateDoc(doc(bruno, 'groups', g, 'devices', 'bruno'), { lastSeenAt: serverTimestamp(), inviteCode: 'X' }));
+    // Groupe clos : la dernière visite reste enregistrable.
+    await admin((db) => updateDoc(doc(db, 'groups', g), { status: 'clos' }));
+    await assertSucceeds(marquerVuServeur(alice, g, 'alice'));
+    // Téléphone révoqué : refusé.
+    await admin((db) => updateDoc(doc(db, 'groups', g, 'devices', 'bruno'), { revoked: true }));
+    await assertFails(marquerVuServeur(bruno, g, 'bruno'));
+  });
+
+  it('nouveautés : un membre lit les documents modifiés après sa dernière visite (where updatedAt >)', async () => {
+    const { alice, bruno, g, mAlice } = await groupeAvecBruno();
+    const avant = Timestamp.fromMillis(Date.now() - 60_000);
+    await creerDepense(alice, g, { memberId: mAlice, uid: 'alice' }, nouvelIdOperation(alice, g), depense(mAlice));
+    const s = await assertSucceeds(getDocs(query(collection(bruno, 'groups', g, 'operations'), where('updatedAt', '>', avant))));
+    expect(s.docs.map((x) => x.data().updatedByUid)).toEqual(['alice']);
+    await assertFails(getDocs(query(collection(tel('etranger'), 'groups', g, 'operations'), where('updatedAt', '>', avant))));
   });
 });

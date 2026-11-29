@@ -122,10 +122,15 @@ export function modifierFamille(
   return ecrire(db, g, auteur, mods);
 }
 
-/** Suppression douce d'une famille ; ses membres sont détachés (même lot). */
+/**
+ * Suppression douce d'une famille ; ses membres sont détachés (même lot). Leurs identifiants sont
+ * notés dans `memberIdsSupprimes` pour les rattacher à nouveau si la famille est restaurée.
+ */
 export function supprimerFamille(db: Firestore, g: string, auteur: Auteur, avant: Famille, membres: readonly Membre[]): Promise<void> {
+  const suppr = suppressionDouce('families', avant, auteur);
+  suppr.data.memberIdsSupprimes = membres.filter((m) => m.familyId === avant.id).map((m) => m.id);
   const mods: Modification[] = [
-    suppressionDouce('families', avant, auteur),
+    suppr,
     ...rattachements(avant.id, [], membres, auteur),
   ];
   return ecrire(db, g, auteur, mods);

@@ -47,6 +47,10 @@ export interface Lecture<T> {
   refuse: boolean;
   /** Écriture locale pas encore confirmée (elle peut encore être refusée par le serveur). */
   enAttente?: boolean;
+  /** Requête : nombre de documents portant une écriture locale pas encore confirmée. */
+  nbEnAttente?: number;
+  /** Données servies par le cache local seulement (pas encore confirmées par le serveur). */
+  cache?: boolean;
 }
 
 /** Écoute un document (chemin depuis la racine), une fois connecté. */
@@ -64,6 +68,7 @@ export function useDocument<T = DocumentData>(chemin: string | null): Lecture<T>
           data: s.exists() ? (s.data({ serverTimestamps: 'estimate' }) as T) : null,
           refuse: false,
           enAttente: s.metadata.hasPendingWrites,
+          cache: s.metadata.fromCache,
         }),
       (e) => setEtat({ data: null, refuse: e.code === 'permission-denied' }),
     );
@@ -83,10 +88,13 @@ export function useRequete<T = DocumentData>(
     if (!db || !u || !cle) return;
     return onSnapshot(
       fabrique(),
+      { includeMetadataChanges: true },
       (s) =>
         setEtat({
           data: s.docs.map((d) => ({ ...(d.data({ serverTimestamps: 'estimate' }) as T), id: d.id })),
           refuse: false,
+          nbEnAttente: s.docs.reduce((n, d) => n + (d.metadata.hasPendingWrites ? 1 : 0), 0),
+          cache: s.metadata.fromCache,
         }),
       (e) => setEtat({ data: null, refuse: e.code === 'permission-denied' }),
     );

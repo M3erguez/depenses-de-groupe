@@ -75,6 +75,7 @@ groups/{g}/history/{id}            (ajout seul) coll, targetId,
 - Indicateur : `metadata.hasPendingWrites`, `fromCache`, `onSnapshotsInSync`, `navigator.onLine` → « Synchronisé » / « En attente (n) » / « Hors ligne ».
 - Écriture rejetée à la synchro (ex. groupe clos entre-temps) → « Modification refusée : le groupe est clos ».
 - Badge nouveautés : compter en mémoire les documents `updatedAt > lastSeenAt` et `updatedByUid ≠ moi` ; `lastSeenAt` en localStorage + `devices.lastSeenAt`, mis à jour après 2 s sur l'écran du groupe.
+- Mise en œuvre (étape 5) : `src/data/historique.ts` (phrases, conflits, retour à une version, badge ; pur), `src/data/versions.ts` (restaurer, revert, `lastSeenAt`), `src/data/synchro.ts`, `src/ui/Historique.tsx` (onglet Historique : Modifications / Corbeille ; `#/groupe/:g/historique/:coll/:id`), `src/ui/nouveautes.ts`. « En attente (n) » = documents écoutés portant `hasPendingWrites` (le document du téléphone n'est pas compté). Le badge ne compte pas le document du groupe (catégories par défaut écrites par la première dépense). Une famille supprimée garde `memberIdsSupprimes` pour rattacher ses membres à la restauration. Sans index composite, l'historique d'un élément est relu sans `orderBy` et trié sur le téléphone, avec un message.
 - Quotas Spark (50 000 lectures/j, 20 000 écritures/j, 1 Gio) suffisants si photos < 250 Ko et non écoutées.
 
 ### Inscription

@@ -105,6 +105,11 @@ export function FormMembre({ g, auteur, membre, ordre, organisateur, moi, fermer
         enregistrer();
       }}
     >
+      {!nouveau && (
+        <a class="lien-bouton lien-historique" href={`#/groupe/${g}/historique/members/${membre.id}`}>
+          Voir l’historique
+        </a>
+      )}
       <label>
         Nom
         <input value={nom} onInput={(e) => setNom(e.currentTarget.value)} maxLength={40} name="nom" autocomplete="off" />

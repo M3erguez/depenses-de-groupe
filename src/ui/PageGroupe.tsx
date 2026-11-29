@@ -1,23 +1,27 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { useLocation } from 'wouter-preact';
-import { collection, orderBy, query } from 'firebase/firestore';
+import { collection, onSnapshotsInSync, orderBy, query } from 'firebase/firestore';
 import type { GroupDoc } from '../calc';
 import { db, uid } from '../data/firebase';
 import { formaterCode } from '../data/codes';
 import type { Operation } from '../data/depenses';
+import { compterNouveautes, enMs, texteNouveautes } from '../data/historique';
 import type { Famille, Membre, Preset } from '../data/membres';
+import { DELAI_CACHE_MS, etatSynchro } from '../data/synchro';
 import type { Auteur } from '../data/write';
-import { erreurEcriture } from './ecriture';
-import { copier, lienPour, partagerOuCopier, useDocument, useRequete } from './outils';
+import { erreurEcriture, messageErreurEcriture } from './ecriture';
+import { DELAI_VU_MS, marquerVu, repereVisite } from './nouveautes';
+import { copier, lienPour, partagerOuCopier, useDocument, useEnLigne, useRequete } from './outils';
 
-export type Onglet = 'depenses' | 'soldes' | 'membres';
+export type Onglet = 'depenses' | 'soldes' | 'membres' | 'historique';
 
-/** Onglets du bas. Étapes 6 et 5 : ajouter ici « Cagnotte » et « Historique » (la barre défile si besoin). */
+/** Onglets du bas. Étape 6 : ajouter ici « Cagnotte » (la barre défile si besoin). */
 const ONGLETS: Array<{ id: Onglet; nom: string; lien: (g: string) => string }> = [
   { id: 'depenses', nom: 'Dépenses', lien: (g) => `#/groupe/${g}` },
   { id: 'soldes', nom: 'Soldes', lien: (g) => `#/groupe/${g}/soldes` },
   { id: 'membres', nom: 'Membres', lien: (g) => `#/groupe/${g}/membres` },
+  { id: 'historique', nom: 'Historique', lien: (g) => `#/groupe/${g}/historique` },
 ];
 
 /** Données d'un groupe ouvert, écoutées en permanence (architecture §2) ; tout fonctionne hors ligne. */
@@ -31,8 +35,28 @@ export interface DonneesGroupe {
   familles: Famille[];
   presets: Preset[];
   operations: Operation[];
+  /** Familles et groupes réutilisables, supprimés compris (corbeille, historique). */
+  toutesFamilles: Famille[];
+  tousPresets: Preset[];
+  organisateur: boolean;
+  /** UID anonyme de ce téléphone. */
+  uid: string | null;
+  /**
+   * Repère de la visite (ms) : les éléments modifiés par d'autres après lui sont « nouveaux ».
+   * `null` : première visite (rien n'est mis en évidence).
+   */
+  vuAvant: number | null;
   /** Les premiers instantanés ne sont pas tous arrivés. */
   charge: boolean;
+}
+
+/**
+ * Documents comptés dans les nouveautés : membres, familles, groupes réutilisables, opérations
+ * (supprimés compris). Le document du groupe n'est pas compté : la première dépense y écrit les
+ * catégories par défaut, ce qui ferait « 2 nouveautés » pour une seule dépense.
+ */
+export function documentsDuGroupe(d: Pick<DonneesGroupe, 'membres' | 'toutesFamilles' | 'tousPresets' | 'operations'>) {
+  return [...d.membres, ...d.toutesFamilles, ...d.tousPresets, ...d.operations];
 }
 
 export function Inviter({ nom, code, fermer }: { nom: string; code: string; fermer: () => void }) {
@@ -77,10 +101,15 @@ export function donneesChargees(l: { groupe: unknown; telephone: unknown; membre
   return !!l.groupe && l.telephone !== undefined && l.membres !== undefined && l.operations !== undefined && l.familles !== undefined;
 }
 
-function useDonneesGroupe(g: string): { donnees: DonneesGroupe; refuse: boolean; sansNom: boolean } {
+interface Synchro {
+  enAttente: number;
+  cache: boolean;
+}
+
+function useDonneesGroupe(g: string): { donnees: DonneesGroupe; refuse: boolean; sansNom: boolean; synchro: Synchro } {
   const u = uid.value;
   const groupe = useDocument<GroupDoc>(`groups/${g}`);
-  const telephone = useDocument<{ memberId: string | null }>(u ? `groups/${g}/devices/${u}` : null);
+  const telephone = useDocument<{ memberId: string | null; lastSeenAt?: unknown }>(u ? `groups/${g}/devices/${u}` : null);
   const membres = useRequete<Membre>(u ? `membres-${g}` : null, () => query(collection(db!, 'groups', g, 'members'), orderBy('order')));
   const familles = useRequete<Famille>(u ? `familles-${g}` : null, () => query(collection(db!, 'groups', g, 'families')));
   const presets = useRequete<Preset>(u ? `presets-${g}` : null, () => query(collection(db!, 'groups', g, 'presets')));
@@ -88,6 +117,8 @@ function useDonneesGroupe(g: string): { donnees: DonneesGroupe; refuse: boolean;
 
   const moi = telephone.data?.memberId ?? null;
   const gd = groupe.data ?? null;
+  const vuServeur = telephone.data === undefined ? undefined : enMs(telephone.data?.lastSeenAt);
+  const vuAvant = repereVisite(g, vuServeur) ?? null;
   const donnees: DonneesGroupe = {
     g,
     groupe: gd,
@@ -98,6 +129,11 @@ function useDonneesGroupe(g: string): { donnees: DonneesGroupe; refuse: boolean;
     familles: (familles.data ?? []).filter((f) => !f.deleted),
     presets: (presets.data ?? []).filter((p) => !p.deleted),
     operations: operations.data ?? [],
+    toutesFamilles: familles.data ?? [],
+    tousPresets: presets.data ?? [],
+    organisateur: !!gd && !!moi && gd.organizers.includes(moi),
+    uid: u,
+    vuAvant,
     charge: donneesChargees({
       groupe: gd,
       telephone: telephone.data,
@@ -106,11 +142,48 @@ function useDonneesGroupe(g: string): { donnees: DonneesGroupe; refuse: boolean;
       operations: operations.data,
     }),
   };
+  // Le document du téléphone (dernière visite) n'est pas compté : ce n'est pas une donnée du groupe.
+  const lectures = [membres, familles, presets, operations];
+  const synchro: Synchro = {
+    enAttente: lectures.reduce((n, l) => n + (l.nbEnAttente ?? 0), 0) + (groupe.enAttente ? 1 : 0),
+    cache: !!groupe.cache || lectures.some((l) => l.cache !== false),
+  };
   return {
     donnees,
     refuse: groupe.refuse || telephone.data === null,
     sansNom: !!telephone.data && !telephone.enAttente && telephone.data.memberId == null,
+    synchro,
   };
+}
+
+/**
+ * Indicateur discret : « Synchronisé » / « En attente (n) » / « Hors ligne ». Recalculé à chaque
+ * instantané (métadonnées incluses), à chaque `onSnapshotsInSync` et aux événements online/offline.
+ */
+export function IndicateurSynchro({ enAttente, cache }: Synchro) {
+  const enLigne = useEnLigne();
+  const [depuis, setDepuis] = useState<number | null>(null);
+  const [, setTic] = useState(0);
+  useEffect(() => {
+    if (!db) return;
+    return onSnapshotsInSync(db, () => setTic((t) => t + 1));
+  }, []);
+  useEffect(() => {
+    if (!cache) {
+      setDepuis(null);
+      return;
+    }
+    const debut = Date.now();
+    setDepuis(debut);
+    const t = setTimeout(() => setTic((x) => x + 1), DELAI_CACHE_MS + 50);
+    return () => clearTimeout(t);
+  }, [cache]);
+  const e = etatSynchro({ enLigne, cache, cacheDepuisMs: depuis === null ? 0 : Date.now() - depuis, enAttente });
+  return (
+    <span class={`synchro ${e.niveau}`} role="status" data-testid="synchro">
+      {e.texte}
+    </span>
+  );
 }
 
 interface Props {
@@ -129,12 +202,23 @@ interface Props {
  */
 export function PageGroupe({ g, onglet, inviter = false, sansBarre = false, children }: Props) {
   const [, naviguer] = useLocation();
-  const { donnees, refuse, sansNom } = useDonneesGroupe(g);
+  const { donnees, refuse, sansNom, synchro } = useDonneesGroupe(g);
   const [ouvert, setOuvert] = useState(inviter);
 
   useEffect(() => {
     if (sansNom) naviguer(`/groupe/${g}/nom`, { replace: true });
   }, [sansNom]);
+
+  // Groupe vu : après 2 s sur un écran du groupe (localStorage + document du téléphone).
+  const pret = donnees.charge && !!donnees.auteur;
+  useEffect(() => {
+    if (!pret || !donnees.uid) return;
+    const u = donnees.uid;
+    const t = setTimeout(() => marquerVu(g, u), DELAI_VU_MS);
+    return () => clearTimeout(t);
+  }, [pret, g]);
+
+  const nouveautes = donnees.charge ? compterNouveautes(documentsDuGroupe(donnees), donnees.vuAvant, donnees.uid) : 0;
 
   if (refuse) {
     return (
@@ -158,11 +242,19 @@ export function PageGroupe({ g, onglet, inviter = false, sansBarre = false, chil
             </button>
           )}
         </div>
+        <div class="etat-groupe">
+          <IndicateurSynchro {...synchro} />
+          {nouveautes > 0 && (
+            <span class="nouveautes" data-testid="nouveautes">
+              {texteNouveautes(nouveautes)}
+            </span>
+          )}
+        </div>
         {gd && ouvert && <Inviter nom={gd.name} code={gd.inviteCode} fermer={() => setOuvert(false)} />}
         {gd && gd.status !== 'ouvert' && <p class="info">Groupe clos : lecture seule.</p>}
         {erreurEcriture.value && (
           <p class="erreur" role="alert">
-            {erreurEcriture.value}{' '}
+            {messageErreurEcriture(erreurEcriture.value, gd?.status)}{' '}
             <button type="button" class="lien-bouton" onClick={() => (erreurEcriture.value = null)}>
               Fermer
             </button>

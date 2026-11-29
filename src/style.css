@@ -143,3 +143,32 @@ select { font: inherit; font-size: 1rem; padding: 0.75rem 0.85rem; border: 1px s
 .virements { display: flex; flex-direction: column; gap: 0.5rem; }
 .liste-virements { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; font-weight: 600; }
 .a-jour-texte { margin: 0; }
+
+/* Étape 5 : hors ligne et historique */
+.etat-groupe { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: -0.5rem; }
+.synchro { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; color: var(--discret); }
+.synchro::before { content: ''; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--bord); }
+.synchro.ok::before { background: var(--ok); }
+.synchro.attente::before { background: var(--warn); }
+.synchro.hors-ligne::before { background: #8a8f98; }
+.synchro.hors-ligne { font-weight: 600; }
+.nouveautes { display: inline-block; font-size: 0.8rem; font-weight: 600; color: #fff; background: var(--accent); border-radius: 999px; padding: 0.15rem 0.6rem; }
+@media (prefers-color-scheme: dark) { .nouveautes { color: #0e1a15; } }
+.carte-groupe { display: flex; flex-direction: column; gap: 0.3rem; }
+.carte-groupe .nouveautes { align-self: flex-start; font-weight: 600; }
+li.nouveau .ligne-depense { background: color-mix(in srgb, var(--accent) 9%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
+.badge-nouveau, .badge-conflit, .badge-actuelle { align-self: flex-start; font-size: 0.78rem; font-weight: 600; border-radius: 999px; padding: 0.1rem 0.55rem; }
+.badge-nouveau { color: var(--accent); border: 1px solid var(--accent); }
+.badge-conflit { color: #8a5a00; background: #fff4de; }
+.badge-actuelle { color: var(--discret); border: 1px solid var(--bord); }
+@media (prefers-color-scheme: dark) { .badge-conflit { color: #ffd591; background: #3d2b05; } }
+.ligne-historique { display: flex; flex-direction: column; gap: 0.3rem; font-weight: 500; }
+.version { display: flex; flex-direction: column; gap: 0.35rem; }
+.version.ecrasee { border-color: var(--warn); }
+.changements { margin: 0; padding-left: 1.1rem; color: var(--discret); font-size: 0.875rem; }
+.actions-ligne { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.bouton.petit { min-height: 44px; padding: 0.5rem 0.9rem; }
+button.retour { background: none; border: 0; font: inherit; font-weight: 600; cursor: pointer; }
+.lien-historique { align-self: flex-end; padding: 0.25rem 0; }
+/* Quatre onglets en bas tiennent sur 360 px ; au-delà (étape 6), la barre défile. */
+.onglet-bas { flex: 1 1 0; min-width: 4.6rem; padding: 0 0.35rem; font-size: 0.92rem; }
