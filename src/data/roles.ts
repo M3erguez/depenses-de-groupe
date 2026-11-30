@@ -81,6 +81,14 @@ export function candidatsOrganisateur(membres: readonly Membre[], organisateurs:
   return membres.filter((m) => !m.removed && !organisateurs.includes(m.id));
 }
 
+/**
+ * Un téléphone révoqué ne se rétablit seul que si son membre n'est pas retiré (sinon un membre
+ * retiré retrouverait l'accès) : pour lui, « Rétablir » le membre dans l'onglet Membres.
+ */
+export function peutRetablirTelephone(membres: readonly Membre[], memberId: Id | null): boolean {
+  return memberId === null || membres.some((m) => m.id === memberId && !m.removed);
+}
+
 /** Un membre organisateur ne peut pas être retiré du groupe : d'abord lui retirer son rôle. */
 export function peutRetirerMembre(organisateurs: readonly Id[], id: Id): boolean {
   return !organisateurs.includes(id);
@@ -187,7 +195,17 @@ export async function reinitialiserCode(db: Firestore, g: string, m: Id): Promis
  * Nouveau lien : nouvelle invitation active, ancienne désactivée, `groups.inviteCode` mis à jour,
  * en un seul lot. Les téléphones déjà admis restent admis. Renvoie le nouveau code.
  */
-export async function changerLien(db: Firestore, g: string, auteur: Auteur, groupe: GroupDoc): Promise<string> {
+/**
+ * Document du groupe relu sur le serveur : le code d'invitation affiché peut dater (un autre
+ * organisateur vient de changer le lien) ; désactiver un code périmé laisserait le vrai actif.
+ */
+async function groupeServeur(db: Firestore, g: string, groupe: GroupDoc): Promise<GroupDoc> {
+  const s = await enLigneObligatoire(getDocFromServer(doc(db, 'groups', g)));
+  return s.exists() ? (s.data() as GroupDoc) : groupe;
+}
+
+export async function changerLien(db: Firestore, g: string, auteur: Auteur, groupeAffiche: GroupDoc): Promise<string> {
+  const groupe = await groupeServeur(db, g, groupeAffiche);
   const nouveau = genererCodeInvitation();
   const ancienne = doc(db, 'invites', groupe.inviteCode);
   const existe = (await enLigneObligatoire(getDocFromServer(ancienne))).exists();
@@ -208,7 +226,8 @@ export async function definirLienActif(db: Firestore, code: string, actif: boole
 // ------------------------------------------------------------------ suppression du groupe
 
 /** Passe le groupe en « suppression » (lecture seule) et désactive l'invitation, dans le même lot. */
-export async function demarrerSuppression(db: Firestore, g: string, groupe: GroupDoc): Promise<void> {
+export async function demarrerSuppression(db: Firestore, g: string, groupeAffiche: GroupDoc): Promise<void> {
+  const groupe = await groupeServeur(db, g, groupeAffiche);
   const invitation = doc(db, 'invites', groupe.inviteCode);
   const existe = (await enLigneObligatoire(getDocFromServer(invitation))).exists();
   const lot = writeBatch(db);
@@ -238,9 +257,9 @@ async function supprimerParLots(db: Firestore, refs: readonly DocumentReference[
 }
 
 /** Supprime une sous-collection entière, 400 documents à la fois, jusqu'à ce qu'elle soit vide. */
-async function viderCollection(db: Firestore, g: string, nom: string, apres?: (n: number) => void): Promise<void> {
+async function viderCollection(db: Firestore, g: string, nom: string, apres?: (n: number) => void, taille = TAILLE_LOT): Promise<void> {
   for (;;) {
-    const s = await enLigneObligatoire(getDocsFromServer(query(collection(db, 'groups', g, nom), limit(TAILLE_LOT))));
+    const s = await enLigneObligatoire(getDocsFromServer(query(collection(db, 'groups', g, nom), limit(taille))));
     if (s.empty) return;
     await supprimerParLots(db, s.docs.map((d) => d.ref), apres);
   }
@@ -266,6 +285,9 @@ export async function purgerGroupe(db: Firestore, g: string, monUid: string, pro
   const operations = await enLigneObligatoire(getDocsFromServer(collection(db, 'groups', g, 'operations')));
   const tickets = operations.docs.filter((d) => d.data().hasReceipt === true).map((d) => doc(db, 'groups', g, 'receipts', d.id));
   await supprimerParLots(db, tickets, suivre('Tickets'));
+  // Photos restantes sans dépense « hasReceipt » (créées à part) : lues par petits paquets
+  // (jusqu'à 900 Ko chacune) ; d'ordinaire il n'y en a aucune et une seule lecture vide suffit.
+  await viderCollection(db, g, 'receipts', suivre('Tickets'), 20);
 
   // Codes à 4 chiffres (non listables) : un par membre, avant les membres.
   annoncer('Codes');

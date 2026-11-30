@@ -1474,6 +1474,33 @@ describe('étape 10 : rôles, téléphones, lien, suppression', () => {
       expect((await lireGroupe(bruno, g)).organizers).toEqual([mBruno]);
     });
 
+    it('un organisateur ne peut pas être retiré du groupe (règles) : d’abord lui retirer son rôle', async () => {
+      const { alice, bruno, g, mAlice, mBruno } = await groupeAvecBruno();
+      const auteurA = { memberId: mAlice, uid: 'alice' };
+      const auteurB = { memberId: mBruno, uid: 'bruno' };
+      await definirOrganisateurs(alice, g, auteurA, await lireGroupe(alice, g), [mAlice, mBruno]);
+      // Bruno (co-organisateur) tente de retirer Alice, encore organisatrice : refusé, ses téléphones restent.
+      await assertFails(retirerMembreEtTelephones(bruno, g, auteurB, await lireMembre(bruno, g, mAlice)));
+      expect((await lireMembre(alice, g, mAlice)).removed).toBe(false);
+      await assertSucceeds(getDoc(doc(alice, 'groups', g)));
+      // Ni lui-même.
+      await assertFails(retirerMembreEtTelephones(bruno, g, auteurB, await lireMembre(bruno, g, mBruno)));
+      // Rôle retiré d'abord : le retrait passe.
+      await definirOrganisateurs(bruno, g, auteurB, await lireGroupe(bruno, g), [mBruno]);
+      expect(await retirerMembreEtTelephones(bruno, g, auteurB, await lireMembre(bruno, g, mAlice))).toBe(1);
+      expect((await lireMembre(bruno, g, mAlice)).removed).toBe(true);
+    });
+
+    it('nom du séjour : chaîne de 1 à 60 caractères, pour un membre comme pour l’organisateur', async () => {
+      const { alice, bruno, g, mAlice, mBruno } = await groupeAvecBruno();
+      const stamp = (memberId: string, uid: string) => ({ updatedAt: serverTimestamp(), updatedBy: memberId, updatedByUid: uid, rev: 5 });
+      for (const name of ['', 'x'.repeat(61), 42, null]) {
+        await assertFails(updateDoc(doc(bruno, 'groups', g), { name, ...stamp(mBruno, 'bruno') }));
+        await assertFails(updateDoc(doc(alice, 'groups', g), { name, ...stamp(mAlice, 'alice') }));
+      }
+      await assertSucceeds(updateDoc(doc(bruno, 'groups', g), { name: 'x'.repeat(60), ...stamp(mBruno, 'bruno') }));
+    });
+
     it('renommer : tout membre sur un séjour ouvert ; clos : l’organisateur seulement', async () => {
       const { alice, bruno, g, mAlice, mBruno } = await groupeAvecBruno();
       const auteurA = { memberId: mAlice, uid: 'alice' };
@@ -1718,6 +1745,41 @@ describe('étape 10 : rôles, téléphones, lien, suppression', () => {
         expect(await nbDocs(db, g, 'members')).toBe(2);
         expect(await nbDocs(db, g, 'operations')).toBe(2);
       });
+    });
+
+    it('pendant la suppression, un membre ne crée ni historique ni code (rien ne survivrait à la purge) ; photo orpheline purgée aussi', async () => {
+      const { alice, bruno, g, mAlice, mBruno } = await groupePeuple();
+      const auteurA = { memberId: mAlice, uid: 'alice' };
+      await ajouterMembre(alice, g, auteurA, { name: 'Zoé', weightCenti: 100, periods: [], order: 7 });
+      const mZoe = (await getDocs(query(collection(alice, 'groups', g, 'members'), where('name', '==', 'Zoé')))).docs[0]!.id;
+      // Photo sans dépense « hasReceipt » (n'importe quel membre peut en créer une).
+      await assertSucceeds(setDoc(doc(bruno, 'groups', g, 'receipts', 'orpheline'), { data: Bytes.fromUint8Array(new Uint8Array(10)) }));
+      const entree = () => ({ coll: 'operations', targetId: 'x', action: 'update', by: mBruno, byUid: 'bruno', at: serverTimestamp() });
+      await assertSucceeds(setDoc(doc(bruno, 'groups', g, 'history', 'h-ouvert'), entree()));
+
+      await demarrerSuppression(alice, g, await lireGroupe(alice, g));
+      await assertFails(setDoc(doc(bruno, 'groups', g, 'history', 'h-suppr'), entree()));
+      await assertFails(setDoc(doc(bruno, 'groups', g, 'pins', mZoe), { pinHash: 'a'.repeat(64), createdAt: serverTimestamp() }));
+
+      await purgerGroupe(alice, g, 'alice');
+      await admin(async (db) => {
+        expect(await existe(db, `groups/${g}`)).toBe(false);
+        for (const c of COLLECTIONS) expect(await nbDocs(db, g, c), c).toBe(0);
+        expect(await existe(db, `groups/${g}/pins/${mZoe}`)).toBe(false);
+      });
+    });
+
+    it('lien périmé à l’écran (un autre organisateur vient de le changer) : aucun lien actif oublié', async () => {
+      const { alice, bruno, g, mAlice, mBruno, inviteCode } = await groupeAvecBruno();
+      await definirOrganisateurs(alice, g, { memberId: mAlice, uid: 'alice' }, await lireGroupe(alice, g), [mAlice, mBruno]);
+      const perime = await lireGroupe(alice, g);
+      const codeBruno = await changerLien(bruno, g, { memberId: mBruno, uid: 'bruno' }, await lireGroupe(bruno, g));
+      const codeAlice = await changerLien(alice, g, { memberId: mAlice, uid: 'alice' }, perime);
+      expect((await lireGroupe(alice, g)).inviteCode).toBe(codeAlice);
+      for (const c of [inviteCode, codeBruno]) expect((await getDoc(doc(alice, 'invites', c))).data()!.active, c).toBe(false);
+      // Suppression lancée depuis un écran périmé : c'est bien le lien actuel qui est désactivé.
+      await demarrerSuppression(bruno, g, perime);
+      expect((await getDoc(doc(alice, 'invites', codeAlice))).data()!.active).toBe(false);
     });
 
     it('un co-organisateur peut aussi purger', async () => {

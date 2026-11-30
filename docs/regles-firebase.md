@@ -97,6 +97,9 @@ service cloud.firestore {
         && existsAfter(sub(g, 'members', request.resource.data.organizers[0]));
 
       allow update: if
+        request.resource.data.name is string
+        && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 60
+        && (
         ( isOrganizer(g)
           && request.resource.data.createdByUid == resource.data.createdByUid
           && request.resource.data.organizers is list
@@ -105,7 +108,7 @@ service cloud.firestore {
         ||
         ( isMember(g) && myId(g) != null && resource.data.status == 'ouvert'
           && changed().hasOnly(['name', 'categories', 'potHolderId',
-                                'updatedAt', 'updatedBy', 'updatedByUid', 'rev']) );
+                                'updatedAt', 'updatedBy', 'updatedByUid', 'rev']) ) );
 
       allow delete: if purging(g);
 
@@ -153,6 +156,7 @@ service cloud.firestore {
         allow get: if isMember(g) && resource == null;
         allow list: if false;
         allow create: if memberAfter(g)
+          && groupAfter(g).status != 'suppression'
           && existsAfter(sub(g, 'members', m))
           && request.resource.data.keys().hasOnly(['pinHash', 'createdAt'])
           && request.resource.data.pinHash is string
@@ -165,7 +169,10 @@ service cloud.firestore {
         allow read: if isMember(g);
         allow create: if canEdit(g) && stamped(g) && validMember();
         allow update: if canEdit(g) && stamped(g) && validMember()
-          && (!changed().hasAny(['removed']) || organizerAfter(g));
+          && (!changed().hasAny(['removed'])
+              // Un organisateur ne peut pas être retiré : d'abord lui retirer son rôle.
+              || (organizerAfter(g)
+                  && !(request.resource.data.removed == true && m in groupAfter(g).organizers)));
         allow delete: if purging(g);
       }
       match /operations/{id} {
@@ -203,6 +210,7 @@ service cloud.firestore {
       match /history/{id} {
         allow read: if isMember(g);
         allow create: if identifiedAfter(g)
+          && groupAfter(g).status != 'suppression'
           && request.resource.data.by == meAfter(g)
           && request.resource.data.byUid == request.auth.uid
           && request.resource.data.at == request.time;

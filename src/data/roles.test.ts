@@ -8,6 +8,7 @@ import {
   messageErreurRoles,
   MSG_DERNIER_ORGANISATEUR,
   nomConfirme,
+  peutRetablirTelephone,
   peutRetirerMembre,
   retirerOrganisateur,
   transmettreRole,
@@ -65,5 +66,15 @@ describe('textes', () => {
     expect(messageErreurRoles({ code: 'permission-denied' })).toMatch(/organisateurs/);
     expect(messageAjoutImpossible('clos')).toBe('Le séjour est clôturé : impossible d’ajouter un membre');
     expect(messageAjoutImpossible('ouvert')).toBeNull();
+  });
+});
+
+describe('rétablir un téléphone', () => {
+  it('seulement si son membre n’est pas retiré (sinon : rétablir le membre)', () => {
+    const membres = [membre('a'), membre('b', true)];
+    expect(peutRetablirTelephone(membres, 'a')).toBe(true);
+    expect(peutRetablirTelephone(membres, 'b')).toBe(false);
+    expect(peutRetablirTelephone(membres, 'inconnu')).toBe(false);
+    expect(peutRetablirTelephone(membres, null)).toBe(true);
   });
 });

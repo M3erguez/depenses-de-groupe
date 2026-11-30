@@ -13,6 +13,7 @@ import {
   messageErreurRoles,
   MSG_CONNEXION,
   nomConfirme,
+  peutRetablirTelephone,
   purgerGroupe,
   reinitialiserCode,
   renommerSejour,
@@ -316,7 +317,10 @@ function Telephones({ d, enLigne }: { d: DonneesGroupe; enLigne: boolean }) {
                   {t.revoked ? 'Accès révoqué' : `Dernière visite : ${libelleVisite(enMs(t.lastSeenAt))}`}
                 </span>
               </span>
-              {!moi && (
+              {!moi && t.revoked && !peutRetablirTelephone(d.membres, t.memberId) && (
+                <span class="discret">Membre retiré : rétablissez-le dans Membres</span>
+              )}
+              {!moi && (!t.revoked || peutRetablirTelephone(d.membres, t.memberId)) && (
                 <button
                   type="button"
                   class="lien-bouton"
