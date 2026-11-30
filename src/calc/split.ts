@@ -32,22 +32,22 @@ export interface SplitResult {
  */
 export function split(total: Cents, shares: readonly SplitShare[], seed: string): SplitResult[] {
   if (!Number.isSafeInteger(total) || total < 0) {
-    throw new CalcError('split/total', `Montant à répartir invalide : ${total}`);
+    throw new CalcError('split/total', `Montant à répartir invalide : ${total}`);
   }
   const seen = new Set<Id>();
   for (const s of shares) {
     if (!Number.isSafeInteger(s.w) || s.w < 0) {
-      throw new CalcError('split/poids', `Part invalide pour ${s.id} : ${s.w}`);
+      throw new CalcError('split/poids', `Part invalide pour ${s.id} : ${s.w}`);
     }
     if (seen.has(s.id)) {
-      throw new CalcError('split/doublon', `Bénéficiaire en double : ${s.id}`);
+      throw new CalcError('split/doublon', `Bénéficiaire en double : ${s.id}`);
     }
     seen.add(s.id);
   }
   const active = shares.filter((s) => s.w > 0);
   const W = active.reduce((acc, s) => acc + s.w, 0);
   if (W === 0) {
-    throw new CalcError('split/poids-nuls', 'Aucune part : impossible de répartir le montant');
+    throw new CalcError('split/poids-nuls', 'Aucune part : impossible de répartir le montant');
   }
 
   const rows = active.map((s) => {

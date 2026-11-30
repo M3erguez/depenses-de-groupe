@@ -20,7 +20,7 @@ export function isValidDate(d: string): boolean {
 
 function assertDate(d: string): void {
   if (!isValidDate(d)) {
-    throw new CalcError('periode/date', `Date invalide : « ${d} » (format AAAA-MM-JJ attendu)`);
+    throw new CalcError('periode/date', `Date invalide : « ${d} » (format AAAA-MM-JJ attendu)`);
   }
 }
 
@@ -53,9 +53,9 @@ export function defaultBeneficiaries(members: readonly MemberInput[], d: DateStr
     .map((m) => ({ memberId: m.id, weightCenti: m.weightCenti }));
   let warning: string | null = null;
   if (beneficiaries.length === 0) {
-    warning = 'Personne n’est présent à cette date : cochez les bénéficiaires.';
+    warning = 'Personne n’est présent à cette date : cochez les bénéficiaires.';
   } else if (beneficiaries.every((b) => b.weightCenti === 0)) {
-    warning = 'Les personnes présentes à cette date ont toutes 0 part : cochez les bénéficiaires.';
+    warning = 'Les personnes présentes à cette date ont toutes 0 part : cochez les bénéficiaires.';
   }
   return { beneficiaries, warning };
 }
@@ -74,7 +74,7 @@ export function normalizePeriods(periods: readonly Period[]): Period[] {
       if (p.to < p.from) {
         throw new CalcError(
           'periode/inversee',
-          `Période invalide : le départ (${p.to}) précède l’arrivée (${p.from})`,
+          `Période invalide : le départ (${p.to}) précède l’arrivée (${p.from})`,
         );
       }
     } else if (++open > 1) {
@@ -110,7 +110,7 @@ export function endPeriod(periods: readonly Period[], d: DateStr): Period[] {
   if (d < open.from) {
     throw new CalcError(
       'periode/inversee',
-      `Période invalide : le départ (${d}) précède l’arrivée (${open.from})`,
+      `Période invalide : le départ (${d}) précède l’arrivée (${open.from})`,
     );
   }
   return norm.map((p) => (p === open ? { from: p.from, to: d } : p));

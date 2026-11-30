@@ -15,7 +15,7 @@ export function InstructionsIphone({ code }: { code?: string }) {
   return (
     <div class="carte instructions">
       <p>
-        <strong>Ajoutez d’abord l’app à l’écran d’accueil :</strong>
+        <strong>Ajoutez d’abord l’app à l’écran d’accueil :</strong>
       </p>
       <ol>
         <li>
@@ -27,7 +27,7 @@ export function InstructionsIphone({ code }: { code?: string }) {
         <li>Ouvrez l’app depuis l’écran d’accueil</li>
         {code ? (
           <li>
-            Touchez <strong>Rejoindre un groupe</strong> et tapez ce code :
+            Touchez <strong>Rejoindre un groupe</strong> et tapez ce code :
           </li>
         ) : (
           <li>Créez ou rejoignez votre groupe depuis l’app</li>
@@ -45,7 +45,7 @@ export function InstructionsIphone({ code }: { code?: string }) {
           >
             {copie ? 'Code copié' : 'Copier le code'}
           </button>
-          <p class="discret">Retenez ce code : l’app installée ne voit pas ce lien.</p>
+          <p class="discret">Retenez ce code : l’app installée ne voit pas ce lien.</p>
         </>
       )}
     </div>
@@ -145,7 +145,7 @@ export function SaisirCode() {
       setSaisie(await navigator.clipboard.readText());
       setErreur(null);
     } catch {
-      setErreur('Collage impossible : tapez le code');
+      setErreur('Collage impossible : tapez le code');
     }
   };
 

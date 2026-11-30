@@ -19,7 +19,7 @@ describe('écritures rejetées à la synchronisation', async () => {
   const { messageErreurEcriture } = await import('./ecriture');
   const refus = { code: 'permission-denied', message: 'Modification refusée : le groupe est clos ou cette action est réservée à l’organisateur. Elle a été annulée.' };
   it('groupe clos entre-temps : « Modification refusée : le groupe est clos »', () => {
-    expect(messageErreurEcriture(refus, 'clos')).toBe('Modification refusée : le groupe est clos. Elle a été annulée.');
+    expect(messageErreurEcriture(refus, 'clos')).toBe('Modification refusée : le groupe est clos. Elle a été annulée.');
   });
   it('sinon, le message général', () => {
     expect(messageErreurEcriture(refus, 'ouvert')).toBe(refus.message);

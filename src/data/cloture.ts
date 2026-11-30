@@ -70,9 +70,9 @@ export function obstacleCloture(input: CalcInput): string | null {
   const brut = computeBalances(input);
   if (brut.invalid.length > 0) {
     const n = brut.invalid.length;
-    return `${n} dépense${n > 1 ? 's' : ''} à corriger : ${n > 1 ? 'elles ne sont pas comptées' : 'elle n’est pas comptée'} dans les soldes. Corrigez-${n > 1 ? 'les' : 'la'} avant de clôturer.`;
+    return `${n} dépense${n > 1 ? 's' : ''} à corriger : ${n > 1 ? 'elles ne sont pas comptées' : 'elle n’est pas comptée'} dans les soldes. Corrigez-${n > 1 ? 'les' : 'la'} avant de clôturer.`;
   }
-  if (brut.caisseCents < 0) return `La cagnotte est négative (${formatEuros(brut.caisseCents)}) : corrigez ses mouvements avant de clôturer.`;
+  if (brut.caisseCents < 0) return `La cagnotte est négative (${formatEuros(brut.caisseCents)}) : corrigez ses mouvements avant de clôturer.`;
   return null;
 }
 
@@ -87,7 +87,7 @@ export function apercuCloture(input: CalcInput, p: ParametresReste): ApercuClotu
   const obstacle = obstacleCloture(input);
   if (obstacle) return erreur(obstacle);
   if (p.mode === 'autre' && caisseCents !== 0) {
-    return erreur(`La cagnotte contient encore ${formatEuros(caisseCents)} : saisissez vos propres mouvements (sorties, dépenses…) jusqu’à 0,00 €, puis revenez clôturer.`);
+    return erreur(`La cagnotte contient encore ${formatEuros(caisseCents)} : saisissez vos propres mouvements (sorties, dépenses…) jusqu’à 0,00 €, puis revenez clôturer.`);
   }
   if (p.mode !== 'autre' && caisseCents > 0 && !isValidDate(p.lastDay)) return erreur('Indiquez une date valide pour le dernier jour du séjour.');
   try {
@@ -121,7 +121,7 @@ export function texteResteCagnotte(op: Pick<OperationInput, 'type' | 'amountCent
   const m = formatEuros(op.amountCents);
   if (op.type === 'sortie') return `${op.to ? nomDe(op.to) : 'personne'} reçoit ${m} de la cagnotte`;
   const n = (op.beneficiaries ?? []).length;
-  return `${LIBELLE_REPORT} : ${m} pris sur la cagnotte, partagés entre ${n} personne${n > 1 ? 's' : ''}`;
+  return `${LIBELLE_REPORT} : ${m} pris sur la cagnotte, partagés entre ${n} personne${n > 1 ? 's' : ''}`;
 }
 
 /** « Alice → Bruno 16,00 € » (même forme que les virements de l'écran Soldes). */
@@ -478,10 +478,10 @@ export function ecartAvecServeur(
     empreinte(local.membres) === empreinte(serveur.membres) &&
     empreinte(local.familles) === empreinte(serveur.familles) &&
     virements(local.virements) === virements(serveur.virements);
-  return identique ? null : 'Des modifications ne sont pas encore synchronisées ou viennent d’arriver : vérifiez les montants affichés, puis réessayez.';
+  return identique ? null : 'Des modifications ne sont pas encore synchronisées ou viennent d’arriver : vérifiez les montants affichés, puis réessayez.';
 }
 
-export const MESSAGE_CONNEXION_CLOTURE = 'Connexion Internet nécessaire : la clôture et la réouverture se font avec les données du serveur.';
+export const MESSAGE_CONNEXION_CLOTURE = 'Connexion Internet nécessaire : la clôture et la réouverture se font avec les données du serveur.';
 
 /** Cochage (ou décochage) d'un virement figé : seul changement permis dans un groupe clos. */
 export function cocherVirement(db: Firestore, g: string, auteur: Auteur, virementId: Id, fait: boolean): Promise<void> {
@@ -535,8 +535,8 @@ export function texteInterruption(nbOrphelines: number, nbFaitsRestants: number)
   if (nbFaitsRestants > 0) {
     parties.push(
       nbFaitsRestants > 1
-        ? `${nbFaitsRestants} virements cochés « fait » sont comptés dans les soldes et seront enregistrés comme règlements.`
-        : '1 virement coché « fait » est compté dans les soldes et sera enregistré comme règlement.',
+        ? `${nbFaitsRestants} virements cochés « fait » sont comptés dans les soldes et seront enregistrés comme règlements.`
+        : '1 virement coché « fait » est compté dans les soldes et sera enregistré comme règlement.',
     );
   }
   parties.push('La prochaine clôture remet tout en ordre.');

@@ -19,8 +19,8 @@ import { BadgeConflit, useConflitsDepenses } from './Historique';
 import { PageGroupe, type DonneesGroupe } from './PageGroupe';
 
 const CHOIX: Array<{ id: SousTypeTransfert; nom: string; aide: string }> = [
-  { id: 'pret', nom: 'Prêt', aide: 'Marie donne 50 € à Paul : Paul devra les rendre.' },
-  { id: 'remboursement', nom: 'Remboursement', aide: 'Paul rembourse 70 € à Marie, à tout moment.' },
+  { id: 'pret', nom: 'Prêt', aide: 'Marie donne 50 € à Paul : Paul devra les rendre.' },
+  { id: 'remboursement', nom: 'Remboursement', aide: 'Paul rembourse 70 € à Marie, à tout moment.' },
 ];
 
 function Formulaire({ d, existante }: { d: DonneesGroupe; existante: Operation | null }) {
@@ -72,7 +72,7 @@ function Formulaire({ d, existante }: { d: DonneesGroupe; existante: Operation |
           ))}
         </div>
       )}
-      <p class="discret">{CHOIX.find((c) => c.id === etat.subtype)?.aide ?? 'Virement entre deux membres, marqué « fait » depuis les soldes.'}</p>
+      <p class="discret">{CHOIX.find((c) => c.id === etat.subtype)?.aide ?? 'Virement entre deux membres, marqué « fait » depuis les soldes.'}</p>
       <label>
         Montant (€)
         <input
@@ -131,7 +131,7 @@ function Formulaire({ d, existante }: { d: DonneesGroupe; existante: Operation |
           Enregistrer
         </button>
       ) : (
-        <p class="info">Lecture seule : ce transfert ne peut pas être modifié.</p>
+        <p class="info">Lecture seule : ce transfert ne peut pas être modifié.</p>
       )}
       <button class="lien-bouton" type="button" onClick={retour}>
         Annuler

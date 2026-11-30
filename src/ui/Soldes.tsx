@@ -52,14 +52,14 @@ function ContenuSoldesOuvert({ d }: { d: DonneesGroupe }) {
     <>
       {bilan.invalid.length > 0 && (
         <p class="erreur" role="status">
-          {bilan.invalid.length} dépense{bilan.invalid.length > 1 ? 's' : ''} à corriger : {bilan.invalid.length > 1 ? 'elles ne sont pas comptées' : 'elle n’est pas comptée'} dans les soldes.{' '}
+          {bilan.invalid.length} dépense{bilan.invalid.length > 1 ? 's' : ''} à corriger : {bilan.invalid.length > 1 ? 'elles ne sont pas comptées' : 'elle n’est pas comptée'} dans les soldes.{' '}
           <a href={`#/groupe/${g}`}>Voir les dépenses</a>
         </p>
       )}
       {resultat.caisseCents !== 0 && (
         <div class="carte carte-cagnotte" data-testid="soldes-cagnotte">
           <strong>
-            Cagnotte : {formatEuros(resultat.caisseCents)}
+            Cagnotte : {formatEuros(resultat.caisseCents)}
             {porteurId ? ` tenus par ${nom(porteurId)}` : ''}
           </strong>
           {resultat.etat === 'ok' && porteurId && (
@@ -81,7 +81,7 @@ function ContenuSoldesOuvert({ d }: { d: DonneesGroupe }) {
           </p>
         ) : resultat.etat === 'negative' ? (
           <p class="erreur" role="status">
-            La cagnotte est négative ({formatEuros(resultat.caisseCents)}) : corrigez ses mouvements pour calculer les virements.{' '}
+            La cagnotte est négative ({formatEuros(resultat.caisseCents)}) : corrigez ses mouvements pour calculer les virements.{' '}
             <a href={`#/groupe/${g}/cagnotte`}>Ouvrir la cagnotte</a>
           </p>
         ) : plan.length === 0 ? (
@@ -107,7 +107,7 @@ function ContenuSoldesOuvert({ d }: { d: DonneesGroupe }) {
                   {peutEcrire && aConfirmer === cle && (
                     <div class="confirmation" role="group" aria-label="Confirmer le virement">
                       <span class="discret">
-                        Confirmer : {nom(v.fromMemberId)} a bien payé {formatEuros(v.amountCents)} à {nom(v.toMemberId)} ?
+                        Confirmer : {nom(v.fromMemberId)} a bien payé {formatEuros(v.amountCents)} à {nom(v.toMemberId)} ?
                       </span>
                       <div class="actions-ligne">
                         <button type="button" class="bouton petit" onClick={() => marquerFait(v)}>
@@ -124,7 +124,7 @@ function ContenuSoldesOuvert({ d }: { d: DonneesGroupe }) {
             })}
           </ul>
         )}
-        <span class="discret">Plan provisoire, avec le moins de virements possible : il change si les dépenses changent. « Fait » enregistre le virement comme réglé.</span>
+        <span class="discret">Plan provisoire, avec le moins de virements possible : il change si les dépenses changent. « Fait » enregistre le virement comme réglé.</span>
       </div>
       {d.organisateur && peutEcrire && (
         <a class="bouton secondaire" href={`#/groupe/${g}/cloture`} data-testid="cloturer">
@@ -194,14 +194,14 @@ function ContenuSoldesClos({ d }: { d: DonneesGroupe }) {
       {decision && (
         <p class="discret" data-testid="decision-reste">
           {texteDecision(decision.mode, groupe?.potHolderId ? nom(groupe.potHolderId) : null)}
-          {decision.note ? ` : ${decision.note}` : ''}.
+          {decision.note ? ` : ${decision.note}` : ''}.
         </p>
       )}
       <ListeSoldes bilan={bilan} entites={entites} membres={membres} moi={moi} />
       {d.charge && d.virementsCharges && !coherent && (
         <p class="erreur" role="alert" data-testid="plan-incoherent">
           Les virements figés ne correspondent pas aux soldes (clôture interrompue, faite en même temps sur deux téléphones ou avec des données pas encore à jour).{' '}
-          {d.organisateur ? 'Rouvrez le séjour puis clôturez-le à nouveau.' : 'Prévenez un organisateur : il doit rouvrir le séjour puis le clôturer à nouveau.'}
+          {d.organisateur ? 'Rouvrez le séjour puis clôturez-le à nouveau.' : 'Prévenez un organisateur : il doit rouvrir le séjour puis le clôturer à nouveau.'}
         </p>
       )}
       <div class="carte virements">
@@ -239,8 +239,8 @@ function ContenuSoldesClos({ d }: { d: DonneesGroupe }) {
                       <div class="confirmation" role="group" aria-label="Confirmer le virement">
                         <span class="discret">
                           {v.done
-                            ? `Annuler : ce virement n’est pas encore fait ?`
-                            : `Confirmer : ${nom(v.fromMemberId)} a bien payé ${formatEuros(v.amountCents)} à ${nom(v.toMemberId)} ?`}
+                            ? `Annuler : ce virement n’est pas encore fait ?`
+                            : `Confirmer : ${nom(v.fromMemberId)} a bien payé ${formatEuros(v.amountCents)} à ${nom(v.toMemberId)} ?`}
                         </span>
                         <div class="actions-ligne">
                           <button type="button" class="bouton petit" onClick={() => cocher(v, !v.done)}>
@@ -258,7 +258,7 @@ function ContenuSoldesClos({ d }: { d: DonneesGroupe }) {
             </ul>
           </>
         )}
-        <span class="discret">Plan figé à la clôture : il ne change plus. Chacun peut cocher « fait » une fois le virement effectué.</span>
+        <span class="discret">Plan figé à la clôture : il ne change plus. Chacun peut cocher « fait » une fois le virement effectué.</span>
       </div>
       {d.organisateur && !reouvrir && (
         <button type="button" class="lien-bouton" onClick={() => setReouvrir(true)} data-testid="rouvrir">
@@ -267,10 +267,10 @@ function ContenuSoldesClos({ d }: { d: DonneesGroupe }) {
       )}
       {d.organisateur && reouvrir && (
         <div class="carte confirmation" role="group" aria-label="Rouvrir le séjour" data-testid="confirmer-reouverture">
-          <strong>Rouvrir le séjour ?</strong>
+          <strong>Rouvrir le séjour ?</strong>
           <span class="discret">
             Les dépenses, transferts, membres et la cagnotte redeviennent modifiables par tous. Les virements déjà cochés « fait » ({faits}) deviennent des transferts
-            « règlement » ; les autres virements figés sont supprimés (un nouveau plan sera proposé). Les opérations de reste de cagnotte créées à la clôture sont
+            « règlement » ; les autres virements figés sont supprimés (un nouveau plan sera proposé). Les opérations de reste de cagnotte créées à la clôture sont
             supprimées (retrouvables dans la corbeille de l’historique).
           </span>
           <div class="actions-ligne">

@@ -3,7 +3,7 @@ import { collection, query, Timestamp, where } from 'firebase/firestore';
 import { db, etatConnexion, uid } from '../data/firebase';
 import { compterNouveautes, enMs, texteNouveautes, type DocAudite } from '../data/historique';
 import { lireVu, terminerVisites } from './nouveautes';
-import { estStandalone, iphoneNonInstalle, useDocument, useEnLigne, useRequete } from './outils';
+import { estIphone, estStandalone, iphoneNonInstalle, useDocument, useEnLigne, useRequete } from './outils';
 import { InstructionsIphone } from './Rejoindre';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -53,7 +53,12 @@ function MesGroupes() {
   const { data } = useDocument<{ groups?: string[] }>(u ? `users/${u}` : null);
   if (!u || data === undefined) return null;
   const ids = [...(data?.groups ?? [])].reverse();
-  if (ids.length === 0) return <p class="discret">Aucun groupe pour l’instant.</p>;
+  if (ids.length === 0)
+    return (
+      <p class="discret">
+        Aucun groupe pour l’instant. Touchez « Créer un groupe » pour un nouveau séjour, ou « Rejoindre un groupe » si l’on vous a envoyé un lien ou un code.
+      </p>
+    );
   return (
     <ul class="liste" aria-label="Mes groupes">
       {ids.map((id) => (
@@ -66,9 +71,26 @@ function MesGroupes() {
 export function Accueil() {
   const enLigne = useEnLigne();
   const [invite, setInvite] = useState<BeforeInstallPromptEvent | null>(null);
+  // Réactif : l’aide disparaît dès que l’app tourne depuis l’écran d’accueil.
+  const [installee, setInstallee] = useState(() => estStandalone());
 
   // Retour à « Mes groupes » : la prochaine entrée dans un groupe est une nouvelle visite.
   useEffect(() => terminerVisites(), []);
+
+  useEffect(() => {
+    const media = window.matchMedia('(display-mode: standalone)');
+    const majInstallee = () => setInstallee(estStandalone());
+    const fin = () => {
+      setInvite(null);
+      majInstallee();
+    };
+    media.addEventListener('change', majInstallee);
+    window.addEventListener('appinstalled', fin);
+    return () => {
+      media.removeEventListener('change', majInstallee);
+      window.removeEventListener('appinstalled', fin);
+    };
+  }, []);
 
   useEffect(() => {
     const h = (e: Event) => {
@@ -116,10 +138,29 @@ export function Accueil() {
         </a>
       </div>
 
-      {!estStandalone() && invite && (
-        <button class="bouton secondaire" type="button" onClick={installer}>
-          Installer l’application
-        </button>
+      {!installee && !estIphone() && (invite || navigator.maxTouchPoints > 0) && (
+        <section class="carte aide-installation" aria-label="Installer l’application">
+          {invite ? (
+            <>
+              <p>
+                <strong>Ajoutez l’app à votre écran d’accueil</strong> pour l’ouvrir comme une application.
+              </p>
+              <button class="bouton secondaire" type="button" onClick={installer}>
+                Installer l’application
+              </button>
+            </>
+          ) : (
+            <>
+              <p>
+                <strong>Ajoutez l’app à votre écran d’accueil :</strong>
+              </p>
+              <ol>
+                <li>Ouvrez le menu de votre navigateur (les trois points, en haut à droite).</li>
+                <li>Touchez « Installer l’application » ou « Ajouter à l’écran d’accueil ».</li>
+              </ol>
+            </>
+          )}
+        </section>
       )}
 
       <p class="lien-discret">

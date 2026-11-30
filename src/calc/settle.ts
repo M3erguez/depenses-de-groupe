@@ -29,9 +29,9 @@ function canonical(entities: readonly SettleBalance[]): Row[] {
   let total = 0;
   for (const e of entities) {
     if (!Number.isSafeInteger(e.balanceCents)) {
-      throw new CalcError('virements/montant', `Solde invalide pour ${e.id} : ${e.balanceCents}`);
+      throw new CalcError('virements/montant', `Solde invalide pour ${e.id} : ${e.balanceCents}`);
     }
-    if (ids.has(e.id)) throw new CalcError('virements/doublon', `Entité en double : ${e.id}`);
+    if (ids.has(e.id)) throw new CalcError('virements/doublon', `Entité en double : ${e.id}`);
     ids.add(e.id);
     total += e.balanceCents;
   }

@@ -17,7 +17,7 @@ export const erreurEcriture = signal<ErreurEcriture | null>(null);
  */
 export function messageErreurEcriture(e: ErreurEcriture, statutGroupe: string | undefined): string {
   if (e.code === 'permission-denied' && statutGroupe && statutGroupe !== 'ouvert') {
-    return 'Modification refusée : le groupe est clos. Elle a été annulée.';
+    return 'Modification refusée : le groupe est clos. Elle a été annulée.';
   }
   return e.message;
 }
@@ -31,7 +31,7 @@ export function lancer(promesse: Promise<unknown> | null | undefined): void {
   if (!promesse) return;
   erreurEcriture.value = null;
   promesse.catch((e) => {
-    console.warn('Écriture rejetée :', e);
+    console.warn('Écriture rejetée :', e);
     const code = e instanceof FirestoreError ? e.code : ((e as { code?: string } | null)?.code ?? null);
     erreurEcriture.value = { message: messageRefus(e), code };
   });

@@ -28,6 +28,6 @@ describe('dates', () => {
         ],
         J,
       ),
-    ).toBe('du 01/07 au 05/07 ; présent depuis le 08/07');
+    ).toBe('du 01/07 au 05/07 ; présent depuis le 08/07');
   });
 });

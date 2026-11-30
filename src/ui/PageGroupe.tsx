@@ -79,9 +79,9 @@ export function Inviter({ nom, code, desactive = false, fermer }: { nom: string;
   const lien = lienPour(code);
   const [message, setMessage] = useState<string | null>(null);
   const partager = async () => {
-    const r = await partagerOuCopier('Dépenses de groupe', `Rejoignez « ${nom} » :`, lien);
+    const r = await partagerOuCopier('Dépenses de groupe', `Rejoignez « ${nom} » :`, lien);
     if (r === 'copie') setMessage('Lien copié');
-    if (r === 'echec') setMessage('Copie impossible : sélectionnez le lien ci-dessus');
+    if (r === 'echec') setMessage('Copie impossible : sélectionnez le lien ci-dessus');
   };
   return (
     <div class="carte inviter" role="dialog" aria-label="Inviter">
@@ -90,12 +90,12 @@ export function Inviter({ nom, code, desactive = false, fermer }: { nom: string;
           Ce lien est désactivé : il ne fonctionne plus pour l’instant (Réglages du groupe).
         </p>
       )}
-      <p>Envoyez ce lien aux membres du groupe :</p>
-      <input class="lien-invitation" readOnly value={lien} onFocus={(e) => e.currentTarget.select()} data-testid="lien" />
+      <p>Envoyez ce lien aux membres du groupe :</p>
+      <input class="lien-invitation" readOnly value={lien} aria-label="Lien d’invitation" onFocus={(e) => e.currentTarget.select()} data-testid="lien" />
       <button class="bouton" type="button" onClick={partager}>
         Partager le lien
       </button>
-      <p class="discret">Ou donnez le code d’invitation :</p>
+      <p class="discret">Ou donnez le code d’invitation :</p>
       <p class="code-invitation" data-testid="code">
         {formaterCode(code)}
       </p>
@@ -281,7 +281,7 @@ export function PageGroupe({ g, onglet, sansBarre = false, children }: Props) {
             {texteBandeauClos(gd.closedAt)}
           </p>
         )}
-        {gd && gd.status !== 'ouvert' && gd.status !== 'clos' && <p class="info">Groupe en cours de suppression : lecture seule.</p>}
+        {gd && gd.status !== 'ouvert' && gd.status !== 'clos' && <p class="info">Groupe en cours de suppression : lecture seule.</p>}
         {gd?.status === 'ouvert' && donnees.charge && donnees.virementsCharges && (donnees.orphelines.length > 0 || donnees.virements.length > 0) && (
           <p class="avertissement" role="status" data-testid="cloture-interrompue">
             {texteInterruption(donnees.orphelines.length, donnees.virements.filter((v) => v.done).length)}

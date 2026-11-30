@@ -125,7 +125,7 @@ describe('versement, apport, sortie : préparation des formulaires', () => {
   });
   it('apport : personne de coché ou montant vide = erreurs en français', () => {
     const e = selectionnerMembres({ ...etatNouvelApport(membres, JOUR), montant: '9' }, []);
-    expect(verifierApport(e, membres)).toMatchObject({ ok: false, erreurs: ['Cochez au moins une personne dans « Pour qui ».'] });
+    expect(verifierApport(e, membres)).toMatchObject({ ok: false, erreurs: ['Cochez au moins une personne dans « Pour qui ».'] });
     expect(verifierApport(etatNouvelApport(membres, JOUR), membres)).toMatchObject({ ok: false });
   });
 });

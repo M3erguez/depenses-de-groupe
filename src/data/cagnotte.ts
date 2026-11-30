@@ -171,7 +171,7 @@ export function membresDuMouvement(membres: readonly MemberInput[], etat: EtatMo
 function erreursCommunes(montant: string, date: DateStr, libelle: string): { total: Cents | null; erreurs: string[] } {
   const erreurs: string[] = [];
   const total = parseAmount(montant);
-  if (total === null) erreurs.push('Indiquez un montant valide, au centime (exemple : 12,50), au maximum 100 000 €.');
+  if (total === null) erreurs.push('Indiquez un montant valide, au centime (exemple : 12,50), au maximum 100 000 €.');
   else if (total === 0) erreurs.push('Le montant doit être supérieur à 0.');
   if (!isValidDate(date)) erreurs.push('Indiquez une date valide.');
   if (libelle.trim().length > LIBELLE_MAX) erreurs.push(`Le libellé est trop long (${LIBELLE_MAX} caractères au maximum).`);

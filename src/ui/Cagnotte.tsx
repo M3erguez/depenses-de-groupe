@@ -58,7 +58,7 @@ function ContenuCagnotte({ d }: { d: DonneesGroupe }) {
   return (
     <>
       <div class="carte caisse">
-        <span class="discret">Dans la caisse</span>
+        <span class="discret">Dans la cagnotte</span>
         <strong class={`caisse-montant ${bilan.potNegative ? 'negative' : ''}`} data-testid="caisse">
           {d.charge ? formatEuros(bilan.caisseCents) : '…'}
         </strong>
@@ -76,7 +76,7 @@ function ContenuCagnotte({ d }: { d: DonneesGroupe }) {
       </div>
       {bilan.potNegative && (
         <p class="erreur" role="alert" data-testid="alerte-cagnotte">
-          La cagnotte est négative ({formatEuros(bilan.caisseCents)}). Des modifications faites en même temps l’ont fait passer sous zéro : vérifiez les mouvements ci-dessous.
+          La cagnotte est négative ({formatEuros(bilan.caisseCents)}). Des modifications faites en même temps l’ont fait passer sous zéro : vérifiez les mouvements ci-dessous.
         </p>
       )}
       {peutEcrire && (
@@ -92,7 +92,11 @@ function ContenuCagnotte({ d }: { d: DonneesGroupe }) {
           </a>
         </div>
       )}
-      {d.charge && jours.length === 0 && <p class="discret">Aucun mouvement pour l’instant.</p>}
+      {d.charge && jours.length === 0 && (
+        <p class="discret">
+          Aucun mouvement dans la cagnotte.{peutEcrire ? ' Touchez « Verser dans la cagnotte » pour commencer.' : ''}
+        </p>
+      )}
       {jours.map((j) => (
         <ul key={j.date} class="carte jour" aria-label={libelleJour(j.date)}>
           <li class="jour-date discret">{libelleJour(j.date)}</li>
@@ -104,7 +108,7 @@ function ContenuCagnotte({ d }: { d: DonneesGroupe }) {
                   <strong class={`montant ${m.deltaCents >= 0 ? 'entree' : 'sortie'}`}>{formatEuros(m.deltaCents, { signe: true })}</strong>
                 </span>
                 {m.detail && <span class="discret">{m.detail}</span>}
-                {m.probleme && <span class="a-corriger">À corriger : {m.probleme}</span>}
+                {m.probleme && <span class="a-corriger">À corriger : {m.probleme}</span>}
               </>
             );
             const lien = m.type === 'depense' ? `#/groupe/${g}/depense/${m.id}` : `#/groupe/${g}/cagnotte/${m.type}/${m.id}`;
@@ -202,7 +206,7 @@ function PiedForm({ d, erreurs, retour }: { d: DonneesGroupe; erreurs: string[];
           Enregistrer
         </button>
       ) : (
-        <p class="info">Lecture seule : ce mouvement ne peut pas être modifié.</p>
+        <p class="info">Lecture seule : ce mouvement ne peut pas être modifié.</p>
       )}
       <button class="lien-bouton" type="button" onClick={retour}>
         Annuler
@@ -229,7 +233,7 @@ function FormMouvement({ d, type, existante }: PropsForm & { type: TypeMouvement
     if (!db || !auteur || !peutEcrire) return;
     const r = verifierMouvement(etat, membres);
     if (!r.ok) return setErreurs(r.erreurs);
-    if (controle && !controle.ok) return setErreurs(['La cagnotte ne peut pas devenir négative : réduisez le montant.']);
+    if (controle && !controle.ok) return setErreurs(['La cagnotte ne peut pas devenir négative : réduisez le montant.']);
     setErreurs([]);
     try {
       lancer(existante ? modifierDepense(db, g, auteur, existante, r.donnees) : creerDepense(db, g, auteur, opId, r.donnees, groupe));

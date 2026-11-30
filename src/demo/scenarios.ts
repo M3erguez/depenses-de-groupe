@@ -63,7 +63,7 @@ export interface Scenario {
 export const B1: Scenario = {
   code: 'B1',
   titre: 'Deux dépenses simples',
-  description: 'Alice paie 90 € pour Alice, Bruno et Chloé ; Bruno paie 30 € pour Alice et Bruno.',
+  description: 'Alice paie 90 € pour Alice, Bruno et Chloé ; Bruno paie 30 € pour Alice et Bruno.',
   input: {
     members: [alice, bruno, chloe],
     operations: [
@@ -78,8 +78,8 @@ export const B2: Scenario = {
   code: 'B2',
   titre: 'Cagnotte',
   description:
-    'Alice et Bruno versent 50 € chacun ; apport sans provenance de 9 € ; la cagnotte paie 60 € pour les trois. ' +
-    'Reste de cagnotte (49 €) au porteur, Alice.',
+    'Alice et Bruno versent 50 € chacun ; apport sans provenance de 9 € ; la cagnotte paie 60 € pour les trois. ' +
+    'Reste de cagnotte (49 €) au porteur, Alice.',
   input: {
     members: [alice, bruno, chloe],
     operations: [
@@ -107,8 +107,8 @@ export const B4: Scenario = {
   code: 'B4',
   titre: 'Famille',
   description:
-    'Famille Martin = Alice (1 part), Bruno (1 part), Emma (0,5 part) ; Chloé seule. ' +
-    'Alice paie 250 € pour tous ; Chloé paie 40 € pour tous.',
+    'Famille Martin = Alice (1 part), Bruno (1 part), Emma (0,5 part) ; Chloé seule. ' +
+    'Alice paie 250 € pour tous ; Chloé paie 40 € pour tous.',
   input: {
     members: [enFamille(alice), enFamille(bruno), chloe, enFamille(emma)],
     families: [martin],

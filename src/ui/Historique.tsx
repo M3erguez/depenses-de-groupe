@@ -74,7 +74,7 @@ export function useHistoriqueRecent(g: string): {
       query(collection(db, 'groups', g, 'history'), orderBy('at', 'desc'), limit(PAGE_HISTORIQUE)),
       (s) => setPremiere(s.docs),
       (e) => {
-        console.warn('Historique illisible :', e);
+        console.warn('Historique illisible :', e);
         setPremiere([]);
       },
     );
@@ -102,7 +102,7 @@ export function useHistoriqueRecent(g: string): {
               setSuite((l) => [...l, ...s.docs]);
               if (s.docs.length < PAGE_HISTORIQUE) setFin(true);
             })
-            .catch((e) => console.warn('Historique : page suivante illisible :', e))
+            .catch((e) => console.warn('Historique : page suivante illisible :', e))
             .finally(() => setEnCours(false));
         }
       : null;
@@ -193,7 +193,7 @@ function Corbeille({ d }: { d: DonneesGroupe }) {
         ? restaurerFamille(db, d.g, d.auteur, d.toutesFamilles.find((f) => f.id === x.doc.id)!, d.membres)
         : restaurer(db, d.g, d.auteur, x.coll, x.doc),
     );
-    setMessage(`Restauré : ${x.nom}`);
+    setMessage(`Restauré : ${x.nom}`);
   };
   return (
     <>
@@ -265,8 +265,8 @@ export function Historique({ params }: { params: { g: string } }) {
 // ---------------------------------------------------------------- historique d'un élément
 
 export const MSG_INDEX_MANQUANT =
-  'L’index de l’historique n’est pas encore créé dans Firebase : les versions sont affichées quand même, ' +
-  'mais l’organisateur doit créer l’index (mode d’emploi, section « Créer l’index de l’historique »).';
+  'L’index de l’historique n’est pas encore créé dans Firebase : les versions sont affichées quand même, ' +
+  'mais l’organisateur doit créer l’index (mode d’emploi, section « Créer l’index de l’historique »).';
 
 /**
  * Toutes les versions d'un élément : `where('targetId','==',x).orderBy('at')` (index composite).
@@ -289,7 +289,7 @@ function useVersions(g: string, id: string): { entrees: EntreeHistorique[] | nul
       (e) => {
         if (estErreurIndex(e)) {
           // Le message de Firebase contient le lien qui crée l'index en un clic.
-          console.error('Index Firestore manquant pour l’historique :', e.message);
+          console.error('Index Firestore manquant pour l’historique :', e.message);
           setIndexManquant(true);
           arret2 = onSnapshot(
             query(ref, where('targetId', '==', id)),
@@ -297,7 +297,7 @@ function useVersions(g: string, id: string): { entrees: EntreeHistorique[] | nul
             () => setEntrees([]),
           );
         } else {
-          console.warn('Historique illisible :', e);
+          console.warn('Historique illisible :', e);
           setEntrees([]);
         }
       },
@@ -382,7 +382,7 @@ function Versions({ d, coll, id }: { d: DonneesGroupe; coll: string; id: string 
                 <ul class="changements">
                   {ch.map((c) => (
                     <li key={c.champ}>
-                      {c.champ} : {c.avant} → {c.apres}
+                      {c.champ} : {c.avant} → {c.apres}
                     </li>
                   ))}
                 </ul>
@@ -390,7 +390,7 @@ function Versions({ d, coll, id }: { d: DonneesGroupe; coll: string; id: string 
               {estActuelle && <span class="badge-actuelle">Version actuelle</span>}
               {ecrasee && (
                 <span class="badge-conflit">
-                  Version écrasée{gagnant ? ` : ${ctx.nomMembre(gagnant.by)} a modifié en même temps, sa version a été gardée` : ''}
+                  Version écrasée{gagnant ? ` : ${ctx.nomMembre(gagnant.by)} a modifié en même temps, sa version a été gardée` : ''}
                 </span>
               )}
               {possible && (

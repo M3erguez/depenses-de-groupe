@@ -75,7 +75,7 @@ describe('formatage des lignes d’historique', () => {
   });
   it('au-delà de 3 champs, le résumé est abrégé', () => {
     const ch = [1, 2, 3, 4].map((i) => ({ champ: `c${i}`, avant: 'a', apres: 'b' }));
-    expect(resumeChangements(ch)).toBe(' (c1 : a → b ; c2 : a → b ; c3 : a → b ; …)');
+    expect(resumeChangements(ch)).toBe(' (c1 : a → b ; c2 : a → b ; c3 : a → b ; …)');
     expect(resumeChangements([])).toBe('');
   });
   it('création, suppression, restauration, retour à une version', () => {
@@ -99,24 +99,24 @@ describe('formatage des lignes d’historique', () => {
     expect(c({ action: 'create', after: m })).toBe('a ajouté le membre Chloé');
     expect(c({ before: m, after: { ...m, removed: true } })).toBe('a retiré le membre Chloé');
     expect(c({ before: { ...m, removed: true }, after: m })).toBe('a rétabli le membre Chloé');
-    expect(c({ before: m, after: { ...m, weightCenti: 50 } })).toBe('a modifié le membre Chloé (part : 1 part → 0,5 part)');
-    expect(c({ before: m, after: { ...m, familyId: 'F' } })).toBe('a modifié le membre Chloé (famille : aucune → Martin)');
-    expect(c({ before: m, after: { ...m, name: 'Chloe', weightCenti: 200 } })).toBe('a modifié le membre Chloé (nom : Chloé → Chloe ; part : 1 part → 2 parts)');
+    expect(c({ before: m, after: { ...m, weightCenti: 50 } })).toBe('a modifié le membre Chloé (part : 1 part → 0,5 part)');
+    expect(c({ before: m, after: { ...m, familyId: 'F' } })).toBe('a modifié le membre Chloé (famille : aucune → Martin)');
+    expect(c({ before: m, after: { ...m, name: 'Chloe', weightCenti: 200 } })).toBe('a modifié le membre Chloé (nom : Chloé → Chloe ; part : 1 part → 2 parts)');
     expect(champsChanges('members', m, { ...m, periods: [{ from: '2025-07-01', to: '2025-07-03' }] }, ctx)[0]).toMatchObject({ champ: 'présence' });
   });
   it('familles, groupes réutilisables, groupe', () => {
     expect(actionEnClair(entree({ coll: 'families', action: 'create', after: { name: 'Martin', referentId: 'A' } }), ctx)).toBe('a créé la famille Martin');
     expect(actionEnClair(entree({ coll: 'families', before: { name: 'Martin', referentId: 'A' }, after: { name: 'Martin', referentId: 'B' } }), ctx)).toBe(
-      'a modifié la famille Martin (référent : Alice → Bruno)',
+      'a modifié la famille Martin (référent : Alice → Bruno)',
     );
     expect(actionEnClair(entree({ coll: 'presets', action: 'delete', before: { name: 'Cuisiniers', memberIds: ['A'] } }), ctx)).toBe(
       'a supprimé le groupe réutilisable Cuisiniers',
     );
     expect(actionEnClair(entree({ coll: 'presets', before: { name: 'C', memberIds: ['A'] }, after: { name: 'C', memberIds: ['A', 'B'] } }), ctx)).toBe(
-      'a modifié le groupe réutilisable C (membres : Alice → Alice, Bruno)',
+      'a modifié le groupe réutilisable C (membres : Alice → Alice, Bruno)',
     );
     expect(actionEnClair(entree({ coll: 'groups', before: { name: 'Vacances', categories: [] }, after: { name: 'Vacances', categories: CATEGORIES_PAR_DEFAUT.slice(0, 2) } }), ctx)).toBe(
-      'a modifié le groupe Vacances (catégories : aucune → Courses, Repas)',
+      'a modifié le groupe Vacances (catégories : aucune → Courses, Repas)',
     );
     expect(actionEnClair(entree({ coll: 'groups', action: 'close', before: { name: 'Vacances' } }), ctx)).toBe('a clos le groupe Vacances');
     expect(actionEnClair(entree({ coll: 'groups', action: 'reopen', before: { name: 'Vacances' } }), ctx)).toBe('a rouvert le groupe Vacances');

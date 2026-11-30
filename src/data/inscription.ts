@@ -29,8 +29,8 @@ export const MSG_CODE_INCORRECT = 'Code incorrect';
 export const MSG_INVITE_INCONNUE = 'Code d’invitation inconnu';
 export const MSG_INVITE_DESACTIVEE = 'Lien d’invitation désactivé';
 export const MSG_TELEPHONE_RETIRE = 'Ce téléphone a été retiré du groupe';
-export const MSG_GROUPE_CLOS = 'Le séjour est clôturé : impossible d’ajouter un membre';
-export const MSG_GROUPE_SUPPRESSION = 'Le séjour est en cours de suppression : impossible d’ajouter un membre';
+export const MSG_GROUPE_CLOS = 'Le séjour est clôturé : impossible d’ajouter un membre';
+export const MSG_GROUPE_SUPPRESSION = 'Le séjour est en cours de suppression : impossible d’ajouter un membre';
 
 /** Message à afficher quand on ne peut pas ajouter de membre à un groupe qui n'est plus ouvert (sinon null). */
 export function messageAjoutImpossible(statut: string | undefined): string | null {
@@ -251,7 +251,7 @@ export async function rattacherNouveauCode(db: Firestore, uid: string, g: string
     await enLigne(lot.commit());
   } catch (e) {
     // Quelqu'un a créé le code entre-temps : il faut le saisir.
-    if (code(e) === 'permission-denied') throw new ErreurInscription('Ce nom a déjà un code : saisissez-le');
+    if (code(e) === 'permission-denied') throw new ErreurInscription('Ce nom a déjà un code : saisissez-le');
     throw e;
   }
   await viderPin(db, uid, g);

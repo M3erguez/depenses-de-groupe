@@ -253,8 +253,8 @@ export function messageEcartPayeurs(etat: EtatDepense): string | null {
   if (somme === null || total === null || ecart === null) return null;
   if (ecart === 0) return null;
   return ecart < 0
-    ? `Les payeurs ont payé ${formatEuros(somme)} sur ${formatEuros(total)} : il manque ${formatEuros(-ecart)}.`
-    : `Les payeurs ont payé ${formatEuros(somme)} pour ${formatEuros(total)} : ${formatEuros(ecart)} en trop.`;
+    ? `Les payeurs ont payé ${formatEuros(somme)} sur ${formatEuros(total)} : il manque ${formatEuros(-ecart)}.`
+    : `Les payeurs ont payé ${formatEuros(somme)} pour ${formatEuros(total)} : ${formatEuros(ecart)} en trop.`;
 }
 
 // ---------------------------------------------------------------- aperçu et validation
@@ -301,7 +301,7 @@ export function verifierDepense(etat: EtatDepense, membres: readonly MemberInput
   const nom = (id: Id) => membres.find((m) => m.id === id)?.name ?? 'ce membre';
 
   const total = parseAmount(etat.montant);
-  if (total === null) erreurs.push('Indiquez un montant valide, au centime (exemple : 12,50), au maximum 100 000 €.');
+  if (total === null) erreurs.push('Indiquez un montant valide, au centime (exemple : 12,50), au maximum 100 000 €.');
   else if (total === 0) erreurs.push('Le montant doit être supérieur à 0.');
 
   if (!isValidDate(etat.date)) erreurs.push('Indiquez une date valide.');
@@ -337,11 +337,11 @@ export function verifierDepense(etat: EtatDepense, membres: readonly MemberInput
   // Bénéficiaires
   const { list, invalide } = beneficiairesSaisis(etat);
   if (invalide !== null) {
-    erreurs.push(`Part invalide pour ${nom(invalide)} (exemples : 1 ; 0,5 ; maximum 10).`);
+    erreurs.push(`Part invalide pour ${nom(invalide)} (exemples : 1 ; 0,5 ; maximum 10).`);
   } else if (list.length === 0) {
-    erreurs.push('Cochez au moins une personne dans « Pour qui ».');
+    erreurs.push('Cochez au moins une personne dans « Pour qui ».');
   } else if (list.every((b) => b.weightCenti === 0)) {
-    erreurs.push('Toutes les parts cochées valent 0 : donnez une part à au moins une personne.');
+    erreurs.push('Toutes les parts cochées valent 0 : donnez une part à au moins une personne.');
   }
 
   if (erreurs.length > 0 || total === null) return { ok: false, erreurs };

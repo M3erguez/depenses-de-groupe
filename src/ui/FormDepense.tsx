@@ -63,7 +63,7 @@ function Formulaire({ d, existante }: { d: DonneesGroupe; existante: Operation |
       return;
     }
     if (!controle.ok) {
-      setErreurs(['La cagnotte ne peut pas devenir négative : corrigez la part payée par la cagnotte.']);
+      setErreurs(['La cagnotte ne peut pas devenir négative : corrigez la part payée par la cagnotte.']);
       return;
     }
     setErreurs([]);
@@ -163,7 +163,7 @@ function Formulaire({ d, existante }: { d: DonneesGroupe; existante: Operation |
         )}
         {etat.payeurs.some((p) => p.who === POT) && controle.ok && (
           <p class="discret" data-testid="caisse-disponible">
-            Dans la cagnotte : {formatEuros(Math.max(0, caisse))}
+            Dans la cagnotte : {formatEuros(Math.max(0, caisse))}
           </p>
         )}
         {!controle.ok && (
@@ -185,7 +185,7 @@ function Formulaire({ d, existante }: { d: DonneesGroupe; existante: Operation |
         familles={familles}
         presets={presets}
         apercu={partsApercu}
-        aide="Pour une seule personne : touchez « Personne », puis cochez-la."
+        aide="Pour une seule personne : touchez « Personne », puis cochez-la."
       />
 
       <label>
@@ -232,7 +232,7 @@ function Formulaire({ d, existante }: { d: DonneesGroupe; existante: Operation |
           Enregistrer
         </button>
       ) : (
-        <p class="info">Lecture seule : cette dépense ne peut pas être modifiée.</p>
+        <p class="info">Lecture seule : cette dépense ne peut pas être modifiée.</p>
       )}
       <button class="lien-bouton" type="button" onClick={retour}>
         Annuler

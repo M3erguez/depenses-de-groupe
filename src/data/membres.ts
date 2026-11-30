@@ -195,7 +195,7 @@ export function messageRefus(e: unknown): string {
   if (e instanceof ErreurMembres) return e.message;
   const code = e instanceof FirestoreError ? e.code : (e as { code?: string } | null)?.code;
   if (code === 'permission-denied') {
-    return 'Modification refusée : le groupe est clos ou cette action est réservée à l’organisateur. Elle a été annulée.';
+    return 'Modification refusée : le groupe est clos ou cette action est réservée à l’organisateur. Elle a été annulée.';
   }
-  return 'Modification non enregistrée : réessayez.';
+  return 'Modification non enregistrée : réessayez.';
 }

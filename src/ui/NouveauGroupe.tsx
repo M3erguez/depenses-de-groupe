@@ -21,7 +21,7 @@ export function NouveauGroupe() {
     const weightCenti = lirePart(part);
     if (!sejour.trim()) return setErreur('Indiquez le nom du séjour');
     if (!nom.trim()) return setErreur('Indiquez votre nom');
-    if (weightCenti === null) return setErreur('Part invalide (exemples : 1 ; 0,5)');
+    if (weightCenti === null) return setErreur('Part invalide (exemples : 1 ; 0,5)');
     if (!pinValide(pin)) return setErreur('Le code doit comporter 4 chiffres');
     if (pin !== pin2) return setErreur('Les deux codes sont différents');
     const u = uid.value;
@@ -53,7 +53,7 @@ export function NouveauGroupe() {
         <label>
           Votre part par défaut
           <input value={part} onInput={(e) => setPart(e.currentTarget.value)} inputMode="decimal" />
-          <span class="discret">1 = une part entière ; 0,5 = une demi-part</span>
+          <span class="discret">1 = une part entière ; 0,5 = une demi-part</span>
         </label>
         <ChampsCode pin={pin} pin2={pin2} setPin={setPin} setPin2={setPin2} creation />
         {erreur && <p class="erreur" role="alert">{erreur}</p>}

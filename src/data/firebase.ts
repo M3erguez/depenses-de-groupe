@@ -44,7 +44,7 @@ export async function initFirebase(): Promise<void> {
     uid.value = user.uid;
     etatConnexion.value = 'connecte';
   } catch (e) {
-    console.warn('Firebase indisponible :', e);
+    console.warn('Firebase indisponible :', e);
     etatConnexion.value = 'echec';
   }
   try {

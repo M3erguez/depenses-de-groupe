@@ -64,7 +64,7 @@ describe('textes', () => {
     expect(messageErreurRoles(new ErreurRoles('x'))).toBe('x');
     expect(messageErreurRoles({ code: 'unavailable' })).toBe('Connexion Internet nécessaire');
     expect(messageErreurRoles({ code: 'permission-denied' })).toMatch(/organisateurs/);
-    expect(messageAjoutImpossible('clos')).toBe('Le séjour est clôturé : impossible d’ajouter un membre');
+    expect(messageAjoutImpossible('clos')).toBe('Le séjour est clôturé : impossible d’ajouter un membre');
     expect(messageAjoutImpossible('ouvert')).toBeNull();
   });
 });

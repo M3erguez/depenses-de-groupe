@@ -33,7 +33,7 @@ function Soldes({ input, soldes }: { input: CalcInput; soldes: BalancesResult })
         ))}
         {soldes.caisseCents !== 0 && (
           <tr>
-            <td>Caisse de la cagnotte</td>
+            <td>Cagnotte</td>
             <td class="montant">{formatEuros(soldes.caisseCents)}</td>
           </tr>
         )}
@@ -49,7 +49,7 @@ function Virements({ input, soldes }: { input: CalcInput; soldes: BalancesResult
     <ul class="demo-virements">
       {plan.map((v) => (
         <li key={`${v.fromEntity}-${v.toEntity}`}>
-          {nomDe(input, v.fromMemberId)} → {nomDe(input, v.toMemberId)} :{' '}
+          {nomDe(input, v.fromMemberId)} → {nomDe(input, v.toMemberId)} :{' '}
           <strong>{formatEuros(v.amountCents)}</strong>
         </li>
       ))}
@@ -85,20 +85,20 @@ export function Demo() {
         </a>
       </p>
       <h1>Démonstration du calcul</h1>
-      <p class="discret">Soldes : positif = on lui doit de l’argent ; négatif = doit de l’argent.</p>
+      <p class="discret">Soldes : positif = on lui doit de l’argent ; négatif = doit de l’argent.</p>
 
       <Cas s={B1} soldes={computeBalances(B1.input)} />
 
       <Cas s={B2} soldes={b2.balances}>
         <p class="discret">
-          Avant clôture : caisse {formatEuros(b2avant.caisseCents)}, reversée à Alice (porteuse).
+          Avant clôture : cagnotte {formatEuros(b2avant.caisseCents)}, reversée à Alice (porteuse).
         </p>
       </Cas>
 
       <section class="demo-cas">
         <h2>B3 – Cagnotte insuffisante</h2>
         <p class="discret">
-          La caisse contient {formatEuros(b3.caisseCents)} ; nouvelle dépense de {formatEuros(B3_DEPENSE.amountCents)}{' '}
+          La cagnotte contient {formatEuros(b3.caisseCents)} ; nouvelle dépense de {formatEuros(B3_DEPENSE.amountCents)}{' '}
           entièrement payée par la cagnotte.
         </p>
         <p class="aide">
@@ -106,7 +106,7 @@ export function Demo() {
           {b3.proposal && (
             <>
               <br />
-              Proposition : {formatEuros(b3.proposal.potCents)} par la cagnotte +{' '}
+              Proposition : {formatEuros(b3.proposal.potCents)} par la cagnotte +{' '}
               {formatEuros(b3.proposal.memberCents)} par vous.
             </>
           )}

@@ -45,7 +45,7 @@ function codeErreur(e: unknown): string | undefined {
 export function messageErreurRoles(e: unknown): string {
   if (e instanceof ErreurRoles || e instanceof ErreurInscription) return e.message;
   const c = codeErreur(e);
-  if (c === 'permission-denied') return 'Action refusée : elle est réservée aux organisateurs (ou le groupe a changé). Réessayez.';
+  if (c === 'permission-denied') return 'Action refusée : elle est réservée aux organisateurs (ou le groupe a changé). Réessayez.';
   if (c === 'unavailable' || c === 'deadline-exceeded') return MSG_CONNEXION;
   return 'Action impossible, réessayez';
 }

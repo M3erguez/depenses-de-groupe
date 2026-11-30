@@ -169,8 +169,8 @@ export function champsChanges(coll: string, before: Donnees | null, after: Donne
 export function resumeChangements(ch: readonly Changement[]): string {
   if (ch.length === 0) return '';
   if (ch.length === 1 && ch[0]!.champ === 'montant') return ` (${ch[0]!.avant} → ${ch[0]!.apres})`;
-  const vus = ch.slice(0, 3).map((x) => `${x.champ} : ${x.avant} → ${x.apres}`);
-  return ` (${vus.join(' ; ')}${ch.length > 3 ? ' ; …' : ''})`;
+  const vus = ch.slice(0, 3).map((x) => `${x.champ} : ${x.avant} → ${x.apres}`);
+  return ` (${vus.join('\u00a0; ')}${ch.length > 3 ? '\u00a0; …' : ''})`;
 }
 
 // ---------------------------------------------------------------- phrases

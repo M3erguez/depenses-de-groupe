@@ -34,5 +34,5 @@ export function libellePresence(periods: readonly Period[], aujourdhuiStr: DateS
     if (p.to <= aujourdhuiStr) return `parti le ${f(p.to)}`;
     return `du ${f(p.from)} au ${f(p.to)}`;
   }
-  return periods.map((p) => (p.to === null ? `présent depuis le ${f(p.from)}` : `du ${f(p.from)} au ${f(p.to)}`)).join(' ; ');
+  return periods.map((p) => (p.to === null ? `présent depuis le ${f(p.from)}` : `du ${f(p.from)} au ${f(p.to)}`)).join(' ; ');
 }

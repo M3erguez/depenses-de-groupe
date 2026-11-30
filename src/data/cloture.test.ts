@@ -136,7 +136,7 @@ describe('dernier jour et textes', () => {
   });
   it('phrases : reste de cagnotte, virement, progression, bandeau, décision', () => {
     expect(norm(texteResteCagnotte({ type: 'sortie', amountCents: 1633, to: 'alice' }, nomDe))).toBe('Alice reçoit 16,33 € de la cagnotte');
-    expect(texteResteCagnotte({ type: 'depense', amountCents: 4900, beneficiaries: pour(alice, bruno) }, nomDe)).toMatch(/^Report vers le séjour suivant : 49,00.€ pris sur la cagnotte, partagés entre 2 personnes$/);
+    expect(texteResteCagnotte({ type: 'depense', amountCents: 4900, beneficiaries: pour(alice, bruno) }, nomDe)).toMatch(/^Report vers le séjour suivant\s:\s49,00.€\spris sur la cagnotte, partagés entre 2 personnes$/);
     expect(texteProgression(3, 5)).toBe('3 virements sur 5 faits');
     expect(texteProgression(1, 5)).toBe('1 virement sur 5 fait');
     expect(texteProgression(0, 2)).toBe('0 virement sur 2 fait');
@@ -346,7 +346,7 @@ describe('clôture interrompue : restes de cagnotte orphelins et virements figé
 
   it('textes d’avertissement', () => {
     expect(texteInterruption(3, 0)).toMatch(/Les 3 opérations de reste de cagnotte .* ne sont pas comptées\. La prochaine clôture remet tout en ordre\.$/);
-    expect(texteInterruption(0, 1)).toMatch(/1 virement coché « fait » est compté/);
+    expect(texteInterruption(0, 1)).toMatch(/1 virement coché «\s*fait\s*»\s*est\s*compté/);
   });
 });
 

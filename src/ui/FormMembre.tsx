@@ -66,7 +66,7 @@ export function FormMembre({ g, auteur, membre, ordre, organisateur, organisateu
       const n = nom.trim();
       if (!n) throw new ErreurMembres('Indiquez le nom');
       const weightCenti = lirePart(part);
-      if (weightCenti === null) throw new ErreurMembres('Part invalide (exemples : 1 ; 0,5 ; 0.5 ; maximum 10)');
+      if (weightCenti === null) throw new ErreurMembres('Part invalide (exemples : 1 ; 0,5 ; 0.5 ; maximum 10)');
       const p = periodes ?? versPeriodes(lignes);
       if (nouveau) {
         if (p.length === 0) throw new ErreurMembres('Indiquez la date d’arrivée');
@@ -121,7 +121,7 @@ export function FormMembre({ g, auteur, membre, ordre, organisateur, organisateu
       <label>
         Part par défaut
         <input value={part} onInput={(e) => setPart(e.currentTarget.value)} inputMode="decimal" name="part" />
-        <span class="discret">1 = une part entière ; 0,5 = une demi-part</span>
+        <span class="discret">1 = une part entière ; 0,5 = une demi-part</span>
       </label>
 
       {nouveau ? (
@@ -139,7 +139,7 @@ export function FormMembre({ g, auteur, membre, ordre, organisateur, organisateu
         <>
           {lignes.length === 0 && (
             <div class="carte bloc-action">
-              <p class="discret">Présence non renseignée : indiquez quand cette personne est arrivée.</p>
+              <p class="discret">Présence non renseignée : indiquez quand cette personne est arrivée.</p>
               <label>
                 Date d’arrivée
                 <input type="date" value={dateAction} onInput={(e) => setDateAction(e.currentTarget.value)} />
@@ -170,11 +170,11 @@ export function FormMembre({ g, auteur, membre, ordre, organisateur, organisateu
             <div class="carte periode" key={i}>
               <label>
                 Arrivée
-                <input type="date" value={l.from} aria-label={`Période ${i + 1} : arrivée`} onInput={(e) => majLigne(i, 'from', e.currentTarget.value)} />
+                <input type="date" value={l.from} aria-label={`Période ${i + 1} : arrivée`} onInput={(e) => majLigne(i, 'from', e.currentTarget.value)} />
               </label>
               <label>
                 Départ (vide = présent)
-                <input type="date" value={l.to} aria-label={`Période ${i + 1} : départ`} onInput={(e) => majLigne(i, 'to', e.currentTarget.value)} />
+                <input type="date" value={l.to} aria-label={`Période ${i + 1} : départ`} onInput={(e) => majLigne(i, 'to', e.currentTarget.value)} />
               </label>
               <button type="button" class="lien-bouton" onClick={() => setLignes(lignes.filter((_, j) => j !== i))}>
                 Supprimer la période
@@ -196,7 +196,7 @@ export function FormMembre({ g, auteur, membre, ordre, organisateur, organisateu
       </button>
 
       {!nouveau && organisateur && membre.id !== moi && !membre.removed && !peutRetirerMembre(organisateurs, membre.id) && (
-        <p class="discret">{membre.name} est organisateur : retirez-lui d’abord ce rôle dans les réglages du groupe pour pouvoir le retirer.</p>
+        <p class="discret">{membre.name} est organisateur : retirez-lui d’abord ce rôle dans les réglages du groupe pour pouvoir le retirer.</p>
       )}
       {!nouveau && organisateur && membre.id !== moi && !membre.removed && peutRetirerMembre(organisateurs, membre.id) && (
         <div class="retrait">
@@ -207,7 +207,7 @@ export function FormMembre({ g, auteur, membre, ordre, organisateur, organisateu
           ) : (
             <>
               <p class="discret">
-                {membre.name} ne sera plus coché par défaut dans les dépenses ; son solde reste compté. Ses téléphones perdront l’accès au
+                {membre.name} ne sera plus coché par défaut dans les dépenses ; son solde reste compté. Ses téléphones perdront l’accès au
                 groupe. Vous pourrez le rétablir. Connexion Internet nécessaire.
               </p>
               <button

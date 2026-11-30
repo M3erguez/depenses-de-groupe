@@ -73,7 +73,7 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .erreur { color: #b3261e; background: #fdecea; border-radius: 10px; padding: 0.6rem 0.85rem; margin: 0; font-weight: 600; }
 .info { background: var(--carte); border: 1px solid var(--bord); border-radius: 10px; padding: 0.5rem 0.85rem; margin: 0; }
 .retour { color: var(--accent); text-decoration: none; font-weight: 600; align-self: flex-start; padding: 0.25rem 0; }
-.lien-bouton { background: none; border: 0; color: var(--discret); font: inherit; text-decoration: underline; cursor: pointer; padding: 0.5rem; }
+.lien-bouton { background: none; border: 0; color: var(--discret); font: inherit; text-decoration: underline; cursor: pointer; padding: 0.5rem; min-height: 44px; }
 @media (prefers-color-scheme: dark) {
   .erreur { color: #ffb4ab; background: #410e0b; }
 }

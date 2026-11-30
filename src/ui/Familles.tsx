@@ -39,7 +39,11 @@ export function ListeFamilles({
           Créer une famille
         </button>
       )}
-      {familles.length === 0 && <p class="discret">Aucune famille pour l’instant.</p>}
+      {familles.length === 0 && (
+        <p class="discret">
+          Aucune famille pour l’instant.{peutEcrire ? ' Touchez « Créer une famille » pour regrouper des membres : leurs soldes sont alors comptés ensemble.' : ''}
+        </p>
+      )}
       <ul class="liste" aria-label="Familles">
         {familles.map((f) => {
           const dedans = membres.filter((m) => m.familyId === f.id);
@@ -48,7 +52,7 @@ export function ListeFamilles({
             <>
               <strong>{f.name}</strong>
               <span class="discret">{noms(dedans.map((m) => m.id), membres)}</span>
-              <span class="discret">Référent : {referent?.name ?? '—'}</span>
+              <span class="discret">Référent : {referent?.name ?? '—'}</span>
             </>
           );
           return (
@@ -87,6 +91,11 @@ export function ListePresets({
         </button>
       )}
       <p class="discret">Un groupe réutilisable est un raccourci pour cocher d’un coup plusieurs personnes dans une dépense.</p>
+      {presets.length === 0 && (
+        <p class="discret">
+          Aucun groupe réutilisable pour l’instant.{peutEcrire ? ' Touchez « Créer un groupe réutilisable » pour cocher plusieurs personnes d’un coup.' : ''}
+        </p>
+      )}
       <ul class="liste" aria-label="Groupes réutilisables">
         {presets.map((p) => {
           const contenu = (
@@ -234,7 +243,7 @@ export function FormFamille({ g, auteur, membres, famille, fermer }: Base & { fa
           </button>
         ) : (
           <>
-            <p class="discret">Les membres de la famille seront détachés ; les soldes redeviennent individuels.</p>
+            <p class="discret">Les membres de la famille seront détachés ; les soldes redeviennent individuels.</p>
             <button
               class="bouton danger"
               type="button"

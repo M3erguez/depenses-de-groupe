@@ -92,7 +92,7 @@ function ContenuReglages({ d }: { d: DonneesGroupe }) {
           {MSG_CONNEXION} pour les réglages réservés aux organisateurs.
         </p>
       )}
-      {!organisateur && <p class="discret">Les réglages marqués « organisateur » sont réservés aux organisateurs.</p>}
+      {!organisateur && <p class="discret">Les réglages marqués « organisateur » sont réservés aux organisateurs.</p>}
       {!suppression && (
         <>
           <Renommer d={d} />
@@ -252,7 +252,7 @@ function Lien({ d, enLigne }: { d: DonneesGroupe; enLigne: boolean }) {
     <div class="carte reglage" data-testid="carte-lien">
       <p class="reglage-titre">Lien d’invitation</p>
       <p class="discret" data-testid="etat-lien">
-        {!connu ? '…' : actif ? 'Le lien est actif : quiconque l’a peut rejoindre le groupe.' : 'Le lien est désactivé : personne ne peut rejoindre avec lui.'}
+        {!connu ? '…' : actif ? 'Le lien est actif : quiconque l’a peut rejoindre le groupe.' : 'Le lien est désactivé : personne ne peut rejoindre avec lui.'}
       </p>
       <p class="discret">Les téléphones déjà admis gardent leur accès.</p>
       {connu && (
@@ -279,11 +279,11 @@ function Lien({ d, enLigne }: { d: DonneesGroupe; enLigne: boolean }) {
           setConfirmer(false);
           executer(async () => {
             await changerLien(db!, d.g, d.auteur!, gd);
-            return 'Nouveau lien créé : l’ancien ne fonctionne plus. Retrouvez le nouveau avec « Inviter » dans Membres.';
+            return 'Nouveau lien créé : l’ancien ne fonctionne plus. Retrouvez le nouveau avec « Inviter » dans Membres.';
           });
         }}
       >
-        {confirmer ? 'Confirmer : l’ancien lien ne marchera plus' : 'Changer le lien'}
+        {confirmer ? 'Confirmer : l’ancien lien ne marchera plus' : 'Changer le lien'}
       </button>
       <Message retour={retour} />
     </div>
@@ -314,11 +314,11 @@ function Telephones({ d, enLigne }: { d: DonneesGroupe; enLigne: boolean }) {
                   {moi && <span class="discret"> (ce téléphone)</span>}
                 </strong>
                 <span class="discret">
-                  {t.revoked ? 'Accès révoqué' : `Dernière visite : ${libelleVisite(enMs(t.lastSeenAt))}`}
+                  {t.revoked ? 'Accès révoqué' : `Dernière visite : ${libelleVisite(enMs(t.lastSeenAt))}`}
                 </span>
               </span>
               {!moi && t.revoked && !peutRetablirTelephone(d.membres, t.memberId) && (
-                <span class="discret">Membre retiré : rétablissez-le dans Membres</span>
+                <span class="discret">Membre retiré : rétablissez-le dans Membres</span>
               )}
               {!moi && (!t.revoked || peutRetablirTelephone(d.membres, t.memberId)) && (
                 <button
@@ -330,7 +330,7 @@ function Telephones({ d, enLigne }: { d: DonneesGroupe; enLigne: boolean }) {
                     setConfirmer(null);
                     executer(async () => {
                       await revoquerTelephone(db!, d.g, t.id, !t.revoked);
-                      return t.revoked ? 'Téléphone rétabli' : 'Téléphone révoqué : il ne lit plus rien du groupe';
+                      return t.revoked ? 'Téléphone rétabli' : 'Téléphone révoqué : il ne lit plus rien du groupe';
                     });
                   }}
                 >
@@ -358,7 +358,7 @@ function ReinitialiserCode({ d, enLigne }: { d: DonneesGroupe; enLigne: boolean 
     <div class="carte reglage" data-testid="carte-code">
       <p class="reglage-titre">Code à 4 chiffres</p>
       <p class="discret">
-        Si un membre a oublié son code, réinitialisez-le. Ses téléphones déjà rattachés continuent de fonctionner ; la prochaine fois qu’il
+        Si un membre a oublié son code, réinitialisez-le. Ses téléphones déjà rattachés continuent de fonctionner ; la prochaine fois qu’il
         s’identifie sur un nouveau téléphone, il choisira un nouveau code.
       </p>
       <select
@@ -444,7 +444,7 @@ function Suppression({ d, enLigne }: { d: DonneesGroupe; enLigne: boolean }) {
       ) : (
         <>
           <p>
-            Cette action est définitive. Pour confirmer, tapez le nom du séjour : <strong>{gd.name}</strong>
+            Cette action est définitive. Pour confirmer, tapez le nom du séjour : <strong>{gd.name}</strong>
           </p>
           <input
             aria-label="Nom du séjour pour confirmer"

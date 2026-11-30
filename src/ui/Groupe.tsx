@@ -34,7 +34,7 @@ function LigneTransfert({
       {conflit && <BadgeConflit auteurs={conflit} d={d} />}
       {probleme !== undefined && (
         <span class="a-corriger" title={probleme}>
-          À corriger : {probleme}
+          À corriger : {probleme}
         </span>
       )}
     </>
@@ -84,10 +84,14 @@ function ListeDepenses({ d }: { d: DonneesGroupe }) {
       )}
       {incoherentes.size > 0 && (
         <p class="erreur" role="status">
-          {incoherentes.size} dépense{incoherentes.size > 1 ? 's' : ''} à corriger : {incoherentes.size > 1 ? 'elles sont ignorées' : 'elle est ignorée'} dans les soldes.
+          {incoherentes.size} dépense{incoherentes.size > 1 ? 's' : ''} à corriger : {incoherentes.size > 1 ? 'elles sont ignorées' : 'elle est ignorée'} dans les soldes.
         </p>
       )}
-      {d.charge && nbElements === 0 && <p class="discret">Aucune dépense pour l’instant.</p>}
+      {d.charge && nbElements === 0 && (
+        <p class="discret">
+          Aucune dépense pour l’instant.{peutEcrire ? ' Touchez « + Dépense » pour commencer.' : ''}
+        </p>
+      )}
       {jours.map((j) => (
         <ul key={j.date} class="carte jour" aria-label={libelleJour(j.date)}>
           <li class="jour-date discret">{libelleJour(j.date)}</li>
@@ -118,7 +122,7 @@ function ListeDepenses({ d }: { d: DonneesGroupe }) {
                 {conflit && <BadgeConflit auteurs={conflit} d={d} />}
                 {probleme !== undefined && (
                   <span class="a-corriger" title={probleme}>
-                    À corriger : {probleme}
+                    À corriger : {probleme}
                   </span>
                 )}
               </>

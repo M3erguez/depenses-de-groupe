@@ -40,7 +40,7 @@ export function Exporter({ d }: { d: DonneesGroupe }) {
   };
   const pret = (quoi: 'pdf' | 'json', fichier: File, note: string | null) => setEtat({ phase: 'pret', quoi, fichier, url: lienFichier(fichier), note });
   const echec = (e: unknown) => {
-    console.warn('Export impossible :', e);
+    console.warn('Export impossible :', e);
     setEtat({ phase: 'erreur', message: 'L’export a échoué. Réessayez.' });
   };
 
@@ -67,7 +67,7 @@ export function Exporter({ d }: { d: DonneesGroupe }) {
         avecPhotos && nbPhotos > 0,
       );
       const manque = r.photosManquantes > 0 ? ` ${r.photosManquantes} photo${r.photosManquantes > 1 ? 's' : ''} indisponible${r.photosManquantes > 1 ? 's' : ''} (hors ligne ou jamais ouverte${r.photosManquantes > 1 ? 's' : ''} sur ce téléphone).` : '';
-      pret('json', r.fichier, `Fichier prêt : ${formaterTaille(r.fichier.size)}.${manque}`);
+      pret('json', r.fichier, `Fichier prêt : ${formaterTaille(r.fichier.size)}.${manque}`);
     } catch (e) {
       echec(e);
     }
@@ -134,7 +134,7 @@ function FichierPret({ etat, message, setMessage }: { etat: Extract<Etat, { phas
   const partageable = peutPartagerFichier(fichier);
   const partager = async () => {
     const r = await partagerFichier(fichier, fichier.name);
-    if (r === 'echec') setMessage('Le partage a échoué : utilisez « ' + (iphone ? 'Ouvrir' : 'Télécharger') + ' ».');
+    if (r === 'echec') setMessage('Le partage a échoué : utilisez « ' + (iphone ? 'Ouvrir' : 'Télécharger') + ' ».');
     else setMessage(null);
   };
   return (

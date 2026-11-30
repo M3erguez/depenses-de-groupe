@@ -32,7 +32,7 @@ const EUR_SIGNED = new Intl.NumberFormat('fr-FR', {
 
 function assertCents(cents: Cents): void {
   if (!Number.isSafeInteger(cents)) {
-    throw new RangeError(`Montant invalide (centimes entiers attendus) : ${cents}`);
+    throw new RangeError(`Montant invalide (centimes entiers attendus) : ${cents}`);
   }
 }
 

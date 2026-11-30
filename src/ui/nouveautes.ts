@@ -62,5 +62,5 @@ export function marquerVu(g: string, uid: string): void {
   if (!db) return;
   if (maintenant - (dernierEnvoi.get(g) ?? 0) < INTERVALLE_SERVEUR_MS) return;
   dernierEnvoi.set(g, maintenant);
-  marquerVuServeur(db, g, uid).catch((e) => console.warn('lastSeenAt non enregistré :', e));
+  marquerVuServeur(db, g, uid).catch((e) => console.warn('lastSeenAt non enregistré :', e));
 }

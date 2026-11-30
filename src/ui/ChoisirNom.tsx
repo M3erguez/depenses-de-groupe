@@ -112,8 +112,8 @@ export function ChoisirNom({ params }: { params: { g: string } }) {
     <main class="page">
       <a class="retour" href="#/">‹ Mes groupes</a>
       <h1>{groupe.data?.name ?? '…'}</h1>
-      <p>Qui êtes-vous ?</p>
-      <ul class="liste choix" role="radiogroup">
+      <p>Qui êtes-vous ?</p>
+      <ul class="liste choix" role="radiogroup" aria-label="Liste des membres du groupe">
         {liste.map((m) => (
           <li key={m.id}>
             <button

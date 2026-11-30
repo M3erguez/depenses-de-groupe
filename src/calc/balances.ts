@@ -79,7 +79,7 @@ function shareOut(
 ): void {
   if (beneficiaries.length === 0) invalid('Aucun bénéficiaire');
   for (const b of beneficiaries) {
-    if (!known.has(b.memberId)) invalid(`Bénéficiaire inconnu : ${b.memberId}`);
+    if (!known.has(b.memberId)) invalid(`Bénéficiaire inconnu : ${b.memberId}`);
   }
   const parts = split(
     total,
@@ -91,7 +91,7 @@ function shareOut(
 
 function requireMember(id: Id | null | undefined, known: Map<Id, MemberInput>, role: string): Id {
   if (id == null) invalid(`${role} manquant`);
-  if (!known.has(id)) invalid(`${role} inconnu : ${id}`);
+  if (!known.has(id)) invalid(`${role} inconnu : ${id}`);
   return id;
 }
 
@@ -102,8 +102,8 @@ function operationEffects(
   members: readonly MemberInput[],
 ): Effects {
   const T = op.amountCents;
-  if (!isCents(T)) invalid(`Montant invalide : ${String(T)}`);
-  if (typeof op.date !== 'string' || !isValidDate(op.date)) invalid(`Date invalide : ${String(op.date)}`);
+  if (!isCents(T)) invalid(`Montant invalide : ${String(T)}`);
+  if (typeof op.date !== 'string' || !isValidDate(op.date)) invalid(`Date invalide : ${String(op.date)}`);
   const e: Effects = new Map();
   switch (op.type) {
     case 'depense': {
@@ -111,8 +111,8 @@ function operationEffects(
       if (payers.length === 0) invalid('Aucun payeur');
       let sum = 0;
       for (const p of payers) {
-        if (p.who !== POT && !known.has(p.who)) invalid(`Payeur inconnu : ${p.who}`);
-        if (!isCents(p.amountCents)) invalid(`Montant de payeur invalide : ${String(p.amountCents)}`);
+        if (p.who !== POT && !known.has(p.who)) invalid(`Payeur inconnu : ${p.who}`);
+        if (!isCents(p.amountCents)) invalid(`Montant de payeur invalide : ${String(p.amountCents)}`);
         sum += p.amountCents;
         add(e, p.who, p.amountCents);
       }
@@ -148,7 +148,7 @@ function operationEffects(
       return e;
     }
     default:
-      return invalid(`Type d’opération inconnu : ${String((op as { type: unknown }).type)}`);
+      return invalid(`Type d’opération inconnu : ${String((op as { type: unknown }).type)}`);
   }
 }
 

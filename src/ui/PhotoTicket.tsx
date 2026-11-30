@@ -75,7 +75,7 @@ export function PhotoTicket({ g, opId, existe, modifiable, choix, onChoix, onOcc
       setUrlCharge(u);
       setPlein(true);
     } catch {
-      setMessage('Photo indisponible : elle n’a pas encore été ouverte sur ce téléphone et il n’y a pas de connexion.');
+      setMessage('Photo indisponible : elle n’a pas encore été ouverte sur ce téléphone et il n’y a pas de connexion.');
     } finally {
       setOccupe(false);
     }

@@ -22,10 +22,10 @@ import { ListeSoldes } from './ListeSoldes';
 import { PageGroupe, type DonneesGroupe } from './PageGroupe';
 
 const CHOIX: Array<{ mode: PotDecisionMode; titre: string; texte: string }> = [
-  { mode: 'porteur', titre: 'Le porteur garde l’argent', texte: 'La personne qui tient la cagnotte garde ce qui reste ; les virements en tiennent compte.' },
+  { mode: 'porteur', titre: 'Le porteur garde l’argent', texte: 'La personne qui tient la cagnotte garde ce qui reste ; les virements en tiennent compte.' },
   { mode: 'parts', titre: 'Partager selon les parts', texte: 'Le reste est rendu aux personnes présentes le dernier jour, selon leurs parts par défaut.' },
-  { mode: 'report', titre: 'Garder pour un prochain séjour', texte: 'Une dépense « Report vers le séjour suivant » est payée par la cagnotte, partagée selon les parts.' },
-  { mode: 'autre', titre: 'Autre : je règle moi-même', texte: 'Vous saisissez vous-même les mouvements de la cagnotte (onglet Cagnotte) jusqu’à 0,00 €, puis vous clôturez.' },
+  { mode: 'report', titre: 'Garder pour un prochain séjour', texte: 'Une dépense « Report vers le séjour suivant » est payée par la cagnotte, partagée selon les parts.' },
+  { mode: 'autre', titre: 'Autre : je règle moi-même', texte: 'Vous saisissez vous-même les mouvements de la cagnotte (onglet Cagnotte) jusqu’à 0,00 €, puis vous clôturez.' },
 ];
 
 interface Brouillon {
@@ -161,9 +161,9 @@ function Assistant({ d }: { d: DonneesGroupe }) {
       {etape === 2 && avecReste && (
         <>
           <p>
-            <strong>Il reste {formatEuros(caisse)} dans la cagnotte.</strong> Que devient cet argent ?
+            <strong>Il reste {formatEuros(caisse)} dans la cagnotte.</strong> Que devient cet argent ?
           </p>
-          <div class="choix-reste" role="radiogroup" aria-label="Que devient le reste de la cagnotte ?">
+          <div class="choix-reste" role="radiogroup" aria-label="Que devient le reste de la cagnotte ?">
             {CHOIX.map((c) => (
               <label key={c.mode} class={`carte choix ${mode === c.mode ? 'choisi' : ''}`}>
                 <span class="choix-ligne">
@@ -171,9 +171,9 @@ function Assistant({ d }: { d: DonneesGroupe }) {
                   <strong>{c.titre}</strong>
                 </span>
                 <span class="discret">
-                  {c.mode === 'porteur' && porteurId ? `${nom(porteurId)} garde ${formatEuros(caisse)} ; les virements en tiennent compte.` : c.texte}
+                  {c.mode === 'porteur' && porteurId ? `${nom(porteurId)} garde ${formatEuros(caisse)} ; les virements en tiennent compte.` : c.texte}
                 </span>
-                {c.mode === 'porteur' && !porteurId && <span class="a-corriger">Personne ne tient la cagnotte : désignez-le d’abord dans l’onglet Cagnotte.</span>}
+                {c.mode === 'porteur' && !porteurId && <span class="a-corriger">Personne ne tient la cagnotte : désignez-le d’abord dans l’onglet Cagnotte.</span>}
               </label>
             ))}
           </div>
@@ -188,7 +188,7 @@ function Assistant({ d }: { d: DonneesGroupe }) {
             <>
               <label>
                 Note (facultative)
-                <input name="note" value={note} maxLength={200} autocomplete="off" onInput={(e) => setNote(e.currentTarget.value)} placeholder="Ex. : l’argent sert à un cadeau commun" />
+                <input name="note" value={note} maxLength={200} autocomplete="off" onInput={(e) => setNote(e.currentTarget.value)} placeholder="Ex. : l’argent sert à un cadeau commun" />
               </label>
               <button type="button" class="bouton secondaire" onClick={allerSaisir}>
                 Saisir les mouvements de la cagnotte
@@ -215,7 +215,7 @@ function Assistant({ d }: { d: DonneesGroupe }) {
             <>
               <Apercu apercu={apercu} nom={nom} />
               <p class="avertissement" data-testid="avertissement-cloture">
-                Après la clôture, plus rien ne se modifie : dépenses, transferts, membres et cagnotte passent en lecture seule. Seul le cochage « fait » des virements reste possible. Vous pourrez rouvrir le séjour.
+                Après la clôture, plus rien ne se modifie : dépenses, transferts, membres et cagnotte passent en lecture seule. Seul le cochage « fait » des virements reste possible. Vous pourrez rouvrir le séjour.
               </p>
             </>
           )}
