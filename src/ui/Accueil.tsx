@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'preact/hooks';
+import { useLocation } from 'wouter-preact';
 import { collection, query, Timestamp, where } from 'firebase/firestore';
 import { db, etatConnexion, uid } from '../data/firebase';
 import { compterNouveautes, enMs, texteNouveautes, type DocAudite } from '../data/historique';
+import { cloreDemarrage, DELAI_CONFIRMATION_MS, decisionRedirection, lireDernierGroupe, oublierDernierGroupe, redirectionDemarragePermise } from './dernierGroupe';
 import { lireVu, terminerVisites } from './nouveautes';
 import { estIphone, estStandalone, iphoneNonInstalle, useDocument, useEnLigne, useRequete } from './outils';
 import { InstructionsIphone } from './Rejoindre';
@@ -68,6 +70,40 @@ function MesGroupes() {
   );
 }
 
+/**
+ * Au démarrage de l'app sur l'accueil : retourne directement au dernier groupe utilisé (onglet
+ * Dépenses), s'il est toujours accessible. N'agit jamais après une navigation (« ‹ Mes groupes »).
+ * L'accueil reste affiché pendant la lecture (données du cache hors ligne), sans écran blanc.
+ */
+function RedirectionDemarrage() {
+  const [, naviguer] = useLocation();
+  const u = uid.value;
+  const [dernier] = useState(() => (redirectionDemarragePermise() ? lireDernierGroupe() : null));
+  const actif = !!dernier && redirectionDemarragePermise();
+  const utilisateur = useDocument<{ groups?: string[] }>(actif && u ? `users/${u}` : null);
+  const groupe = useDocument<{ status?: string }>(actif && u ? `groups/${dernier}` : null);
+  const telephone = useDocument<{ revoked?: boolean }>(actif && u ? `groups/${dernier}/devices/${u}` : null);
+  const enLigne = useEnLigne();
+  const [delaiEcoule, setDelaiEcoule] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setDelaiEcoule(true), DELAI_CONFIRMATION_MS);
+    return () => clearTimeout(t);
+  }, []);
+  const confirmerSurServeur = enLigne && !delaiEcoule;
+  const decision = actif ? decisionRedirection({ dernier, utilisateur, groupe, telephone, confirmerSurServeur }) : 'rien';
+  useEffect(() => {
+    if (!actif || !redirectionDemarragePermise()) return;
+    if (decision === 'aller') {
+      cloreDemarrage();
+      naviguer(`/groupe/${dernier}`, { replace: true });
+    } else if (decision === 'oublier') {
+      cloreDemarrage();
+      oublierDernierGroupe(dernier!);
+    }
+  }, [decision]);
+  return null;
+}
+
 export function Accueil() {
   const enLigne = useEnLigne();
   const [invite, setInvite] = useState<BeforeInstallPromptEvent | null>(null);
@@ -122,6 +158,7 @@ export function Accueil() {
 
   return (
     <main class="page">
+      <RedirectionDemarrage />
       <h1>Mes groupes</h1>
 
       {!enLigne && <p class="info">Hors ligne</p>}

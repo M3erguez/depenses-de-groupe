@@ -12,6 +12,7 @@ import type { Famille, Membre, Preset } from '../data/membres';
 import { DELAI_CACHE_MS, etatSynchro } from '../data/synchro';
 import type { Auteur } from '../data/write';
 import { erreurEcriture, messageErreurEcriture } from './ecriture';
+import { ecrireDernierGroupe, oublierDernierGroupe } from './dernierGroupe';
 import { DELAI_VU_MS, marquerVu, repereVisite } from './nouveautes';
 import { copier, lienPour, partagerOuCopier, useDocument, useEnLigne, useRequete } from './outils';
 
@@ -249,6 +250,13 @@ export function PageGroupe({ g, onglet, sansBarre = false, children }: Props) {
   useEffect(() => {
     if (sansNom) naviguer(`/groupe/${g}/nom`, { replace: true });
   }, [sansNom]);
+
+  // Dernier groupe utilisé (retour direct au démarrage) ; oublié s'il n'est plus accessible.
+  const ouvert = donnees.charge && (donnees.groupe?.status === 'ouvert' || donnees.groupe?.status === 'clos') && !refuse;
+  useEffect(() => {
+    if (refuse) oublierDernierGroupe(g);
+    else if (ouvert) ecrireDernierGroupe(g);
+  }, [refuse, ouvert, g]);
 
   // Groupe vu : après 2 s sur un écran du groupe (localStorage + document du téléphone).
   const pret = donnees.charge && !!donnees.auteur;

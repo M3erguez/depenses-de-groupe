@@ -63,6 +63,17 @@ function demarrerVite() {
 const ouvrirMembres = (page) => page.getByRole('link', { name: 'Membres', exact: true }).click();
 const normaliser = (t) => t.replace(/[\u00a0\u202f]/g, ' ').replace(/\s+/g, ' ').trim();
 
+/**
+ * Ouvre l'accueil « à froid » sans la redirection vers le dernier groupe (qui a ses propres
+ * vérifications) : oublie d'abord le dernier groupe de ce téléphone.
+ */
+async function accueil(page) {
+  await page.evaluate(() => localStorage.removeItem('dg:dernier-groupe')).catch(() => {});
+  await page.goto(BASE);
+}
+
+const attendreFixe = (ms) => new Promise((r) => setTimeout(r, ms));
+
 let etape = 0;
 async function verifier(nom, f) {
   etape++;
@@ -88,7 +99,7 @@ try {
   let lien = '';
   let g = '';
   await verifier('A crée le groupe « Vacances » (Alice, code 1234)', async () => {
-    await A.page.goto(BASE);
+    await accueil(A.page);
     await A.page.getByRole('heading', { name: 'Mes groupes' }).waitFor();
     await A.page.getByText('Aucun groupe pour l’instant.').waitFor();
     await A.page.getByRole('link', { name: 'Créer un groupe' }).click();
@@ -239,7 +250,7 @@ try {
   const euros = (page, id) => page.getByTestId(id);
 
   await verifier('A crée le groupe « Cas B4 » avec Bruno, Chloé (1 part) et Emma (0,5 part)', async () => {
-    await A.page.goto(BASE);
+    await accueil(A.page);
     await A.page.getByRole('link', { name: 'Créer un groupe' }).click();
     await A.page.getByLabel('Nom du séjour').fill('Cas B4');
     await A.page.getByLabel('Votre nom').fill('Alice');
@@ -422,7 +433,7 @@ try {
   // ---------------------------------------------------------------- téléphone C : 2e téléphone d'Alice
   const C = await nouveauTelephone();
   await verifier('C (2e téléphone d’Alice) : code incorrect refusé puis code correct accepté', async () => {
-    await C.page.goto(BASE);
+    await accueil(C.page);
     await C.page.getByRole('link', { name: 'Rejoindre un groupe' }).click();
     await C.page.getByLabel('Code d’invitation').fill(codeInvitation.slice(0, 5).toLowerCase() + ' ' + codeInvitation.slice(5));
     await C.page.getByRole('button', { name: 'Rejoindre', exact: true }).click();
@@ -444,7 +455,7 @@ try {
     await C.page.goto(lien);
     await ouvrirMembres(C.page);
     await C.page.getByText('Alice (moi)').waitFor();
-    await C.page.goto(BASE);
+    await accueil(C.page);
     await C.page.getByRole('link', { name: 'Vacances' }).click();
     await ouvrirMembres(C.page);
     await C.page.getByText('Alice (moi)').waitFor();
@@ -465,7 +476,7 @@ try {
     await D.page.waitForTimeout(1500);
     const dev = await adminFs(`groups/${g}/devices`);
     assert.equal(dev.documents.length, 3, 'seuls A, B et C sont inscrits');
-    await D.page.goto(BASE);
+    await accueil(D.page);
     await D.page.getByText('Ajoutez d’abord l’app à l’écran d’accueil').waitFor();
     assert.equal(await D.page.getByRole('link', { name: 'Créer un groupe' }).count(), 0);
   });
@@ -473,7 +484,7 @@ try {
   const E = await nouveauTelephone({ userAgent: iphone.userAgent, viewport: iphone.viewport, isMobile: true, hasTouch: true });
   await E.ctx.addInitScript(() => Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true }));
   await verifier('iPhone app installée : « Rejoindre un groupe » → saisie du code → choix du nom', async () => {
-    await E.page.goto(BASE);
+    await accueil(E.page);
     await E.page.getByRole('link', { name: 'Rejoindre un groupe' }).click();
     await E.page.getByLabel('Code d’invitation').fill(`${codeInvitation.slice(0, 5)}-${codeInvitation.slice(5)}`);
     await E.page.getByRole('button', { name: 'Rejoindre', exact: true }).click();
@@ -490,7 +501,7 @@ try {
   });
 
   await verifier('hors ligne : « Connexion Internet nécessaire pour rejoindre un groupe »', async () => {
-    await F.page.goto(BASE);
+    await accueil(F.page);
     await F.page.getByRole('heading', { name: 'Mes groupes' }).waitFor();
     await F.ctx.setOffline(true);
     await F.page.evaluate((c) => (location.hash = `#/rejoindre/${c}`), codeInvitation);
@@ -511,9 +522,68 @@ try {
   });
 
   await verifier('B : « Mes groupes » liste « Vacances »', async () => {
-    await B.page.goto(BASE);
+    await accueil(B.page);
     await B.page.getByRole('link', { name: 'Vacances' }).waitFor();
     await B.page.screenshot({ path: `${CAPTURES}/10-mes-groupes.png` });
+  });
+
+  // ---------------------------------------------------------------- ouverture sur le dernier groupe
+  /** « Ferme » puis rouvre l'application sur son adresse d'accueil (démarrage à froid). */
+  const rouvrir = async (page, adresse = BASE) => {
+    await page.goto('about:blank');
+    await page.goto(adresse);
+  };
+  const hashDe = (page) => new URL(page.url()).hash;
+  await verifier('démarrage : l’app s’ouvre directement sur le dernier groupe (onglet Dépenses)', async () => {
+    await B.page.getByRole('link', { name: 'Vacances' }).click();
+    await B.page.getByText('Aucune dépense pour l’instant.').waitFor();
+    await rouvrir(B.page);
+    await B.page.getByRole('link', { name: '+ Dépense' }).waitFor();
+    assert.equal(hashDe(B.page), `#/groupe/${g}`);
+    // Retour arrière : on ne revient pas dans une boucle de redirection (l'accueil a été remplacé).
+    await rouvrir(B.page, `${BASE}#`);
+    await B.page.getByRole('link', { name: '+ Dépense' }).waitFor();
+    assert.equal(hashDe(B.page), `#/groupe/${g}`);
+  });
+
+  await verifier('« ‹ Mes groupes » reste sur l’accueil (on peut changer de groupe)', async () => {
+    await B.page.getByRole('link', { name: '‹ Mes groupes' }).click();
+    await B.page.getByRole('heading', { name: 'Mes groupes' }).waitFor();
+    await attendreFixe(1500);
+    assert.equal(await B.page.getByRole('heading', { name: 'Mes groupes' }).count(), 1);
+    assert.ok(['', '#/', '#'].includes(hashDe(B.page)), hashDe(B.page));
+    await B.page.getByRole('link', { name: 'Vacances' }).waitFor();
+  });
+
+  await verifier('liens profonds jamais redirigés (invitation, démonstration)', async () => {
+    await rouvrir(B.page, lien);
+    await B.page.getByText('Lien d’invitation désactivé').waitFor();
+    await attendreFixe(1500);
+    assert.ok(hashDe(B.page).startsWith('#/rejoindre/'), hashDe(B.page));
+    await rouvrir(B.page, `${BASE}#/demo`);
+    await attendreFixe(1500);
+    assert.equal(hashDe(B.page), '#/demo');
+    assert.equal(await B.page.getByRole('link', { name: '+ Dépense' }).count(), 0);
+  });
+
+  await verifier('téléphone révoqué : on reste sur l’accueil et le groupe est oublié', async () => {
+    const idBruno = (await adminFs(`groups/${g}/members`)).documents.find((d) => d.fields.name?.stringValue === 'Bruno').name.split('/').pop();
+    const tel = (await adminFs(`groups/${g}/devices`)).documents.find((d) => d.fields.memberId?.stringValue === idBruno);
+    const chemin = tel.name.split('/documents/')[1];
+    const revoquer = (v) =>
+      adminFs(`${chemin}?updateMask.fieldPaths=revoked`, { method: 'PATCH', body: JSON.stringify({ fields: { revoked: { booleanValue: v } } }) });
+    await revoquer(true);
+    try {
+      await rouvrir(B.page);
+      await B.page.getByRole('heading', { name: 'Mes groupes' }).waitFor();
+      await attendreFixe(1500);
+      assert.ok(['', '#/', '#'].includes(hashDe(B.page)), hashDe(B.page));
+      assert.equal(await B.page.evaluate(() => localStorage.getItem('dg:dernier-groupe')), null);
+    } finally {
+      await revoquer(false);
+    }
+    await accueil(B.page);
+    await B.page.getByRole('link', { name: 'Vacances' }).waitFor();
   });
 
   // ---------------------------------------------------------------- étape 5 : hors ligne et historique
@@ -538,7 +608,7 @@ try {
     await B.page.getByText('Aucune dépense pour l’instant.').waitFor();
     await synchro(B.page).getByText('Synchronisé').waitFor();
     await attendre(2600);
-    await B.page.goto(BASE);
+    await accueil(B.page);
     await carteVacances(B.page).waitFor();
     await attendre(1000);
     assert.equal(await B.page.getByTestId('nouveautes').count(), 0);
@@ -574,7 +644,7 @@ try {
   });
 
   await verifier('prochain passage de B : plus de badge ni de mise en évidence', async () => {
-    await B.page.goto(BASE);
+    await accueil(B.page);
     await carteVacances(B.page).waitFor();
     await attendre(1000);
     assert.equal(await B.page.getByTestId('nouveautes').count(), 0);
@@ -703,7 +773,7 @@ try {
   let gB2 = '';
 
   await verifier('A crée « Cas B2 » avec Bruno et Chloé (1 part chacun)', async () => {
-    await A.page.goto(BASE);
+    await accueil(A.page);
     await A.page.getByRole('link', { name: 'Créer un groupe' }).click();
     await A.page.getByLabel('Nom du séjour').fill('Cas B2');
     await A.page.getByLabel('Votre nom').fill('Alice');
@@ -983,7 +1053,7 @@ try {
 
   // ---------------------------------------------------------------- contribution des participants
   await verifier('contribution : 50 € par part, Emma (0,5 part) 25,00 €, Chloé décochée : caisse 125,00 € ; anciens versements conservés', async () => {
-    await A.page.goto(BASE);
+    await accueil(A.page);
     await A.page.getByRole('link', { name: 'Créer un groupe' }).click();
     await A.page.getByLabel('Nom du séjour').fill('Contribution');
     await A.page.getByLabel('Votre nom').fill('Alice');
@@ -1063,7 +1133,7 @@ try {
   const P = await nouveauTelephone();
 
   await verifier('clôture : A crée « Clôture » ; Bruno (autre téléphone) rejoint ; A ajoute Chloé', async () => {
-    await A.page.goto(BASE);
+    await accueil(A.page);
     await A.page.getByRole('link', { name: 'Créer un groupe' }).click();
     await A.page.getByLabel('Nom du séjour').fill('Clôture');
     await A.page.getByLabel('Votre nom').fill('Alice');
@@ -1648,7 +1718,7 @@ try {
   };
 
   await verifier('R1 crée « Rôles » ; R2 et R3 rejoignent ; badge « Organisateur » sur Rita seulement', async () => {
-    await R1.page.goto(BASE);
+    await accueil(R1.page);
     await R1.page.getByRole('link', { name: 'Créer un groupe' }).click();
     await R1.page.getByLabel('Nom du séjour').fill('Rôles');
     await R1.page.getByLabel('Votre nom').fill('Rita');
