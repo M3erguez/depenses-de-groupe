@@ -10,6 +10,7 @@ import {
   LIBELLE_CONTRIBUTION,
   regrouperContributions,
   texteParticipants,
+  totauxCagnotte,
   verifierContribution,
   controleCaisseDepense,
   controleCaisseSortie,
@@ -521,5 +522,20 @@ describe('contribution des participants', () => {
     const nom = (id: string) => ({ A: 'Alice', B: 'Bruno' })[id] ?? '?';
     expect(descriptionOperation({ type: 'versement', from: 'B', collecteId: 'C1' }, nom)).toBe('la contribution de Bruno à la cagnotte');
     expect(descriptionOperation({ type: 'versement', from: 'B' }, nom)).toBe('le versement de Bruno dans la cagnotte');
+  });
+});
+
+describe('totaux de l’onglet Cagnotte', () => {
+  it('total versé = entrées, total utilisé = dépenses payées par la cagnotte + sorties ; à corriger exclus ; versé − utilisé = caisse', () => {
+    const ops = [
+      { id: '1', type: 'versement', amountCents: 5000, date: JOUR, label: '', from: 'A', clientCreatedAt: 1 },
+      { id: '2', type: 'apport', amountCents: 900, date: JOUR, label: '', beneficiaries: [], clientCreatedAt: 2 },
+      { id: '3', type: 'sortie', amountCents: 1000, date: JOUR, label: '', to: 'B', clientCreatedAt: 3 },
+      { id: '4', type: 'depense', amountCents: 2000, date: JOUR, label: 'Pain', payers: [{ who: POT, amountCents: 1500 }, { who: 'A', amountCents: 500 }], clientCreatedAt: 4 },
+      { id: '5', type: 'versement', amountCents: 700, date: JOUR, label: '', from: 'Z', clientCreatedAt: 5 },
+    ] as never[];
+    const t = totauxCagnotte(mouvementsCagnotte(ops, (id) => id, [], new Map([['5', 'Émetteur inconnu']])));
+    expect(t).toEqual({ verseCents: 5900, utiliseCents: 2500 });
+    expect(totauxCagnotte([])).toEqual({ verseCents: 0, utiliseCents: 0 });
   });
 });

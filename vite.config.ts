@@ -20,8 +20,8 @@ export default defineConfig({
         start_url: base,
         scope: base,
         display: 'standalone',
-        background_color: '#f6f7f9',
-        theme_color: '#1f5f4a',
+        background_color: '#f1f5f9',
+        theme_color: '#0f172a',
         icons: [
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },
@@ -29,7 +29,8 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
+        // woff2 : polices hébergées (Plus Jakarta Sans, JetBrains Mono), nécessaires hors ligne.
+        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest,woff2}'],
         // jsPDF (chunk `jspdf.es.min`, `pdf`, autotable) est précaché pour l'export hors ligne ; ses
         // dépendances facultatives (canvg, html2canvas, dompurify) ne servent qu'à doc.html() / SVG : non utilisées.
         globIgnores: ['**/html2canvas-*.js', '**/purify.es-*.js', '**/index.es-*.js'],

@@ -19,6 +19,9 @@ import { Soldes } from './Soldes';
 export function App() {
   return (
     <Router hook={useHashLocation}>
+      <header class="app-entete">
+        <span class="app-entete-nom">Dépenses de groupe</span>
+      </header>
       <BandeauMiseAJour />
       <Switch>
         <Route path="/" component={Accueil} />

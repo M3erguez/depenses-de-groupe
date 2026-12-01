@@ -6,6 +6,7 @@ import {
   apercuContribution,
   etatNouvelleContribution,
   regrouperContributions,
+  totauxCagnotte,
   texteParticipants,
   verifierContribution,
   type Mouvement,
@@ -75,10 +76,9 @@ function ContenuCagnotte({ d }: { d: DonneesGroupe }) {
   const nomDe = (id: string) => membres.find((m) => m.id === id)?.name ?? 'membre inconnu';
   const bilan = useMemo(() => computeBalances({ members: membres, families: familles, operations }), [membres, familles, operations]);
   const incoherentes = useMemo(() => new Map(bilan.invalid.map((i) => [i.operationId, i.reason])), [bilan]);
-  const jours = useMemo(
-    () => groupesParJour(mouvementsCagnotte(operations, nomDe, categories, incoherentes), ['versement', 'apport', 'depense', 'sortie']),
-    [operations, membres, groupe, incoherentes],
-  );
+  const mouvements = useMemo(() => mouvementsCagnotte(operations, nomDe, categories, incoherentes), [operations, membres, groupe, incoherentes]);
+  const jours = useMemo(() => groupesParJour(mouvements, ['versement', 'apport', 'depense', 'sortie']), [mouvements]);
+  const totaux = useMemo(() => totauxCagnotte(mouvements), [mouvements]);
   const porteur = groupe?.potHolderId ?? null;
   const actifs = membres.filter((m) => !m.removed || m.id === porteur);
 
@@ -89,13 +89,27 @@ function ContenuCagnotte({ d }: { d: DonneesGroupe }) {
 
   return (
     <>
-      <div class="carte caisse">
-        <span class="discret">Dans la cagnotte</span>
+      <div class="carte-cagnotte-orange caisse">
+        <span class="etiquette">Dans la cagnotte</span>
         <strong class={`caisse-montant ${bilan.potNegative ? 'negative' : ''}`} data-testid="caisse">
           {d.charge ? formatEuros(bilan.caisseCents) : '…'}
         </strong>
+        <div class="totaux-cagnotte">
+          <div>
+            <span class="etiquette">Total versé</span>
+            <strong class="montant" data-testid="total-verse">
+              {d.charge ? formatEuros(totaux.verseCents) : '…'}
+            </strong>
+          </div>
+          <div>
+            <span class="etiquette">Total utilisé</span>
+            <strong class="montant" data-testid="total-utilise">
+              {d.charge ? formatEuros(totaux.utiliseCents) : '…'}
+            </strong>
+          </div>
+        </div>
         <label class="porteur">
-          <span class="discret">Cagnotte tenue par</span>
+          <span class="etiquette">Cagnotte tenue par</span>
           <select aria-label="Cagnotte tenue par" value={porteur ?? ''} disabled={!peutEcrire} onChange={(e) => choisirPorteur(e.currentTarget.value)}>
             <option value="">Personne</option>
             {actifs.map((m) => (

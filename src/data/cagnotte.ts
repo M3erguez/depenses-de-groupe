@@ -572,6 +572,22 @@ export function mouvementsCagnotte(
   return out;
 }
 
+/**
+ * Totaux de l'onglet Cagnotte : « Total versé » (tout ce qui est entré : versements, contributions,
+ * apports) et « Total utilisé » (dépenses payées par la cagnotte et sorties). Les opérations
+ * « à corriger » ne comptent pas ; versé − utilisé = caisse.
+ */
+export function totauxCagnotte(mouvements: readonly Pick<Mouvement, 'deltaCents' | 'probleme'>[]): { verseCents: Cents; utiliseCents: Cents } {
+  let verseCents = 0;
+  let utiliseCents = 0;
+  for (const m of mouvements) {
+    if (m.probleme !== null) continue;
+    if (m.deltaCents >= 0) verseCents += m.deltaCents;
+    else utiliseCents -= m.deltaCents;
+  }
+  return { verseCents, utiliseCents };
+}
+
 // ---------------------------------------------------------------- plan provisoire
 
 export type PlanProvisoire =

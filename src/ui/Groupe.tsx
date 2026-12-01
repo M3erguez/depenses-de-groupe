@@ -61,15 +61,28 @@ function ListeDepenses({ d }: { d: DonneesGroupe }) {
   const incoherentes = useMemo(() => new Map(bilan.invalid.map((i) => [i.operationId, i.reason])), [bilan]);
   const jours = groupesParJour(operations, ['depense', 'transfert']);
   const total = totalSejour(operations, new Set(incoherentes.keys()));
+  const participants = membres.filter((m) => !m.removed && !m.deleted).length;
   const nbElements = jours.reduce((n, j) => n + j.operations.length, 0);
   const conflits = useConflitsDepenses(g);
 
   return (
     <>
       {d.charge && (
-        <div class="carte total-sejour" data-testid="total-sejour">
-          <span class="discret">Total du séjour</span>
-          <strong data-testid="total-montant">{formatEuros(total)}</strong>
+        <div class="carte-sejour" data-testid="total-sejour">
+          <span class="etiquette etiquette-sejour">Séjour</span>
+          <span class="nom-sejour">{groupe?.name ?? '…'}</span>
+          <div class="chiffres-sejour">
+            <div>
+              <span class="etiquette">Total des dépenses</span>
+              <strong class="total-montant" data-testid="total-montant">
+                {formatEuros(total)}
+              </strong>
+            </div>
+            <div class="participants-sejour">
+              <span class="etiquette">Participants</span>
+              <strong data-testid="nb-participants">{participants}</strong>
+            </div>
+          </div>
         </div>
       )}
       {peutEcrire && (

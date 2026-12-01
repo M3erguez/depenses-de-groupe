@@ -17,13 +17,28 @@ import { copier, lienPour, partagerOuCopier, useDocument, useEnLigne, useRequete
 
 export type Onglet = 'depenses' | 'soldes' | 'cagnotte' | 'membres' | 'historique';
 
-/** Onglets du bas : icône + libellé court (cinq onglets tiennent sur 360 px de large). */
-const ONGLETS: Array<{ id: Onglet; nom: string; icone: string; lien: (g: string) => string }> = [
-  { id: 'depenses', nom: 'Dépenses', icone: '🧾', lien: (g) => `#/groupe/${g}` },
-  { id: 'soldes', nom: 'Soldes', icone: '⚖️', lien: (g) => `#/groupe/${g}/soldes` },
-  { id: 'cagnotte', nom: 'Cagnotte', icone: '🐷', lien: (g) => `#/groupe/${g}/cagnotte` },
-  { id: 'membres', nom: 'Membres', icone: '👥', lien: (g) => `#/groupe/${g}/membres` },
-  { id: 'historique', nom: 'Historique', icone: '🕘', lien: (g) => `#/groupe/${g}/historique` },
+/** Icônes au trait (SVG en ligne, 24 × 24) des onglets du bas. */
+const trait = { fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' } as const;
+const icone = (contenu: ComponentChildren) => (
+  <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false" {...trait}>
+    {contenu}
+  </svg>
+);
+const ICONES: Record<Onglet, ComponentChildren> = {
+  depenses: icone(<><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z" /><path d="M9 8h6M9 12h6" /></>),
+  soldes: icone(<><path d="M7 7h12l-3-3" /><path d="M17 17H5l3 3" /></>),
+  cagnotte: icone(<><path d="M3 7a2 2 0 0 1 2-2h13v4" /><path d="M3 7v11a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1H5a2 2 0 0 1-2-2z" /><circle cx="16.5" cy="14.5" r="1" /></>),
+  membres: icone(<><circle cx="9" cy="8" r="3.2" /><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6" /><circle cx="17" cy="9" r="2.4" /><path d="M17 14c2.5 0 4.5 2 4.5 4.5" /></>),
+  historique: icone(<><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>),
+};
+
+/** Onglets du bas : icône au trait + libellé court (cinq onglets tiennent sur 360 px de large). */
+const ONGLETS: Array<{ id: Onglet; nom: string; lien: (g: string) => string }> = [
+  { id: 'depenses', nom: 'Dépenses', lien: (g) => `#/groupe/${g}` },
+  { id: 'soldes', nom: 'Soldes', lien: (g) => `#/groupe/${g}/soldes` },
+  { id: 'cagnotte', nom: 'Cagnotte', lien: (g) => `#/groupe/${g}/cagnotte` },
+  { id: 'membres', nom: 'Membres', lien: (g) => `#/groupe/${g}/membres` },
+  { id: 'historique', nom: 'Historique', lien: (g) => `#/groupe/${g}/historique` },
 ];
 
 /** Données d'un groupe ouvert, écoutées en permanence (architecture §2) ; tout fonctionne hors ligne. */
@@ -266,7 +281,8 @@ export function PageGroupe({ g, onglet, sansBarre = false, children }: Props) {
       <main class={`page ${sansBarre ? '' : 'avec-barre'}`}>
         <a class="retour" href="#/">‹ Mes groupes</a>
         <div class="entete-groupe">
-          <h1>{gd?.name ?? '…'}</h1>
+          {/* Onglet Dépenses : le nom du séjour est affiché dans la carte sombre ; le titre reste pour les lecteurs d'écran. */}
+          <h1 class={onglet === 'depenses' && !sansBarre ? 'titre-masque' : undefined}>{gd?.name ?? '…'}</h1>
         </div>
         <div class="etat-groupe">
           <IndicateurSynchro {...synchro} />
@@ -308,7 +324,7 @@ export function PageGroupe({ g, onglet, sansBarre = false, children }: Props) {
               title={o.id === 'cagnotte' && potNegatif ? 'La cagnotte est négative' : undefined}
             >
               <span class="icone-onglet" aria-hidden="true">
-                {o.icone}
+                {ICONES[o.id]}
               </span>
               <span>{o.nom}</span>
               {o.id === 'cagnotte' && potNegatif && <span class="point-alerte" data-testid="alerte-onglet" aria-hidden="true" />}
