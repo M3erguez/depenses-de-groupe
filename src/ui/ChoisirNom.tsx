@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { useLocation } from 'wouter-preact';
-import { collection, orderBy, query } from 'firebase/firestore';
+import { collection, doc, getDocFromServer, orderBy, query } from 'firebase/firestore';
 import { db, uid } from '../data/firebase';
 import { pinValide } from '../data/codes';
 import {
@@ -56,7 +56,16 @@ export function ChoisirNom({ params }: { params: { g: string } }) {
     setPin2('');
     setErreur(null);
     if (id === NOUVEAU) {
-      const bloque = messageAjoutImpossible(groupe.data?.status);
+      // Statut pas encore lu (chargement en cours) : on le demande au serveur plutôt que de supposer « ouvert ».
+      let statut = groupe.data?.status;
+      if (groupe.data === undefined && db && navigator.onLine) {
+        try {
+          statut = (await getDocFromServer(doc(db, 'groups', g))).data()?.status as string | undefined;
+        } catch {
+          /* statut inconnu : les règles refuseront l'ajout et le message sera alors affiché */
+        }
+      }
+      const bloque = messageAjoutImpossible(statut);
       if (bloque) return setErreur(bloque);
       return setMode('a-creer');
     }

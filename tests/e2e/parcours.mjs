@@ -68,8 +68,14 @@ const normaliser = (t) => t.replace(/[\u00a0\u202f]/g, ' ').replace(/\s+/g, ' ')
  * vérifications) : oublie d'abord le dernier groupe de ce téléphone.
  */
 async function accueil(page) {
-  await page.evaluate(() => localStorage.removeItem('dg:dernier-groupe')).catch(() => {});
+  // On quitte d'abord la page courante (about:blank) : sinon elle peut réécrire le dernier groupe
+  // (et rediriger l'accueil) APRÈS son effacement. Le stockage est effacé depuis une ressource
+  // statique de la même origine, où aucun code de l'application ne tourne.
+  await page.goto('about:blank');
+  await page.goto(`${BASE}icon.svg`);
+  await page.evaluate(() => localStorage.removeItem('dg:dernier-groupe'));
   await page.goto(BASE);
+  await page.getByRole('heading', { name: 'Mes groupes' }).or(page.getByText('Ajoutez d’abord l’app à l’écran d’accueil')).waitFor();
 }
 
 const attendreFixe = (ms) => new Promise((r) => setTimeout(r, ms));
