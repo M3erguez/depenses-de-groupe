@@ -3,6 +3,12 @@ import { useLocation } from 'wouter-preact';
 import { computeBalances, formatEuros } from '../calc';
 import {
   ajusterSortie,
+  apercuContribution,
+  etatNouvelleContribution,
+  regrouperContributions,
+  texteParticipants,
+  verifierContribution,
+  type Mouvement,
   controleCaisseSortie,
   etatDepuisApport,
   etatDepuisMouvement,
@@ -19,7 +25,7 @@ import { aujourdhui } from '../data/dates';
 import { apercu, categoriesEffectives, changerDate, groupesParJour, libelleJour, type EtatDepense, type Operation } from '../data/depenses';
 import { db } from '../data/firebase';
 import { messageRefus } from '../data/membres';
-import { changerPorteur, creerDepense, modifierDepense, nouvelIdOperation, supprimerDepense } from '../data/operations';
+import { changerPorteur, creerContribution, creerDepense, modifierDepense, nouvelIdOperation, supprimerDepense } from '../data/operations';
 import { ChoixBeneficiaires } from './ChoixBeneficiaires';
 import { lancer } from './ecriture';
 import { BadgeConflit, useConflitsDepenses } from './Historique';
@@ -29,13 +35,39 @@ const TYPES = ['versement', 'apport', 'sortie'] as const;
 type TypeForm = (typeof TYPES)[number];
 
 const TITRES: Record<TypeForm, string> = {
-  versement: 'Verser dans la cagnotte',
+  // Les versements individuels existants restent modifiables ; il n'y a plus de bouton pour en créer.
+  versement: 'Versement dans la cagnotte',
   apport: 'Ajouter de l’argent sans provenance',
   sortie: 'Sortir de l’argent',
 };
 const CE: Record<TypeForm, string> = { versement: 'ce versement', apport: 'cet apport', sortie: 'cette sortie' };
 
 // ---------------------------------------------------------------- onglet
+
+function LigneMouvement({ g, m, peutEcrire, titre }: { g: string; m: Mouvement; peutEcrire: boolean; titre?: string }) {
+  const contenu = (
+    <>
+      <span class="ligne-membre">
+        <strong>{titre ?? m.titre}</strong>
+        <strong class={`montant ${m.deltaCents >= 0 ? 'entree' : 'sortie'}`}>{formatEuros(m.deltaCents, { signe: true })}</strong>
+      </span>
+      {m.detail && !titre && <span class="discret">{m.detail}</span>}
+      {m.probleme && <span class="a-corriger">À corriger : {m.probleme}</span>}
+    </>
+  );
+  const lien = m.type === 'depense' ? `#/groupe/${g}/depense/${m.id}` : `#/groupe/${g}/cagnotte/${m.type}/${m.id}`;
+  return (
+    <li data-testid="mouvement">
+      {peutEcrire ? (
+        <a class="ligne-depense" href={lien}>
+          {contenu}
+        </a>
+      ) : (
+        <div class="ligne-depense">{contenu}</div>
+      )}
+    </li>
+  );
+}
 
 function ContenuCagnotte({ d }: { d: DonneesGroupe }) {
   const { g, membres, familles, operations, groupe, peutEcrire, auteur } = d;
@@ -80,9 +112,9 @@ function ContenuCagnotte({ d }: { d: DonneesGroupe }) {
         </p>
       )}
       {peutEcrire && (
-        <div class="actions">
-          <a class="bouton" href={`#/groupe/${g}/cagnotte/versement/nouveau`}>
-            Verser dans la cagnotte
+        <div class="actions actions-cagnotte">
+          <a class="bouton" href={`#/groupe/${g}/cagnotte/contribution/nouveau`}>
+            Contribution des participants
           </a>
           <a class="bouton secondaire" href={`#/groupe/${g}/cagnotte/apport/nouveau`}>
             Ajouter de l’argent sans provenance
@@ -94,36 +126,35 @@ function ContenuCagnotte({ d }: { d: DonneesGroupe }) {
       )}
       {d.charge && jours.length === 0 && (
         <p class="discret">
-          Aucun mouvement dans la cagnotte.{peutEcrire ? ' Touchez « Verser dans la cagnotte » pour commencer.' : ''}
+          Aucun mouvement dans la cagnotte.{peutEcrire ? ' Touchez « Contribution des participants » pour commencer.' : ''}
         </p>
       )}
       {jours.map((j) => (
         <ul key={j.date} class="carte jour" aria-label={libelleJour(j.date)}>
           <li class="jour-date discret">{libelleJour(j.date)}</li>
-          {j.operations.map((m) => {
-            const contenu = (
-              <>
-                <span class="ligne-membre">
-                  <strong>{m.titre}</strong>
-                  <strong class={`montant ${m.deltaCents >= 0 ? 'entree' : 'sortie'}`}>{formatEuros(m.deltaCents, { signe: true })}</strong>
-                </span>
-                {m.detail && <span class="discret">{m.detail}</span>}
-                {m.probleme && <span class="a-corriger">À corriger : {m.probleme}</span>}
-              </>
-            );
-            const lien = m.type === 'depense' ? `#/groupe/${g}/depense/${m.id}` : `#/groupe/${g}/cagnotte/${m.type}/${m.id}`;
-            return (
-              <li key={m.id} data-testid="mouvement">
-                {peutEcrire ? (
-                  <a class="ligne-depense" href={lien}>
-                    {contenu}
-                  </a>
-                ) : (
-                  <div class="ligne-depense">{contenu}</div>
-                )}
+          {regrouperContributions(j.operations).map((l) =>
+            'groupe' in l ? (
+              <li key={`${l.collecteId}|${l.date}`} data-testid="contribution">
+                <details class="contribution">
+                  <summary class="ligne-depense">
+                    <span class="ligne-membre">
+                      <strong>
+                        {l.libelle} – {texteParticipants(l.versements.length)} – <span class="montant entree">{formatEuros(l.totalCents)}</span>
+                      </strong>
+                    </span>
+                    <span class="discret">Touchez pour voir le détail</span>
+                  </summary>
+                  <ul class="detail-contribution">
+                    {l.versements.map((m) => (
+                      <LigneMouvement key={m.id} g={g} m={m} peutEcrire={peutEcrire} titre={m.de} />
+                    ))}
+                  </ul>
+                </details>
               </li>
-            );
-          })}
+            ) : (
+              <LigneMouvement key={l.id} g={g} m={l} peutEcrire={peutEcrire} />
+            ),
+          )}
         </ul>
       ))}
     </>
@@ -347,7 +378,72 @@ function FormApport({ d, existante }: Omit<PropsForm, 'type'>) {
   );
 }
 
-/** `#/groupe/:g/cagnotte/:type/:id` (type = versement | apport | sortie ; id = `nouveau` ou l'opération). */
+/** Contribution des participants : un montant par part ; un versement par participant coché, payé tout de suite. */
+function FormContribution({ d }: { d: DonneesGroupe }) {
+  const { g, membres, familles, presets, auteur, peutEcrire } = d;
+  const [, naviguer] = useLocation();
+  const [etat, setEtat] = useState<EtatDepense>(() => etatNouvelleContribution(membres, aujourdhui()));
+  const [erreurs, setErreurs] = useState<string[]>([]);
+  const retour = () => naviguer(`/groupe/${g}/cagnotte`);
+  const maj = (f: (e: EtatDepense) => EtatDepense) => setEtat((e) => f(e));
+  const resume = useMemo(() => apercuContribution(etat), [etat]);
+
+  const enregistrer = (e: Event) => {
+    e.preventDefault();
+    if (!db || !auteur || !peutEcrire) return;
+    const r = verifierContribution(etat, membres);
+    if (!r.ok) return setErreurs(r.erreurs);
+    setErreurs([]);
+    try {
+      lancer(creerContribution(db, g, auteur, nouvelIdOperation(db, g), r.lignes, r.date, r.label));
+      retour();
+    } catch (err) {
+      setErreurs([messageRefus(err)]);
+    }
+  };
+
+  return (
+    <form class="formulaire" onSubmit={enregistrer} noValidate>
+      <h2 class="titre-formulaire">Contribution des participants</h2>
+      <label>
+        Montant par part (€)
+        <input
+          name="montant"
+          value={etat.montant}
+          inputMode="decimal"
+          autocomplete="off"
+          placeholder="0,00"
+          autoFocus
+          onInput={(e) => maj((s) => ({ ...s, montant: e.currentTarget.value }))}
+        />
+      </label>
+      <label>
+        Date
+        <input type="date" name="date" value={etat.date} onInput={(e) => maj((s) => changerDate(s, membres, e.currentTarget.value))} />
+      </label>
+      <ChoixBeneficiaires
+        titre="Participants"
+        etat={etat}
+        maj={maj}
+        membres={membres}
+        familles={familles}
+        presets={presets}
+        apercu={resume?.parMembre ?? null}
+        aide="Chacun verse le montant par part multiplié par sa part (arrondi au centime)."
+      />
+      <p class="total-contribution" data-testid="total-contribution">
+        Total qui entre dans la cagnotte : <strong class="montant">{resume ? formatEuros(resume.totalCents) : '—'}</strong>
+      </p>
+      <label>
+        Libellé (facultatif)
+        <input name="libelle" value={etat.libelle} maxLength={120} placeholder="Contribution" autocomplete="off" onInput={(e) => maj((s) => ({ ...s, libelle: e.currentTarget.value }))} />
+      </label>
+      <PiedForm d={d} erreurs={erreurs} retour={retour} />
+    </form>
+  );
+}
+
+/** `#/groupe/:g/cagnotte/:type/:id` (type = versement | apport | sortie, ou `contribution/nouveau` ; id = `nouveau` ou l'opération). */
 export function FormCagnotte({ params }: { params: { g: string; type: string; id: string } }) {
   const { g, id } = params;
   const type = TYPES.find((t) => t === params.type);
@@ -355,6 +451,7 @@ export function FormCagnotte({ params }: { params: { g: string; type: string; id
     <PageGroupe g={g} onglet="cagnotte" sansBarre>
       {(d) => {
         if (!d.charge) return null;
+        if (params.type === 'contribution' && id === 'nouveau') return <FormContribution d={d} />;
         if (!type) return <p class="info">Cette page n’existe pas.</p>;
         const op = id === 'nouveau' ? null : (d.operations.find((o) => o.id === id && !o.deleted && o.type === type) ?? null);
         if (id !== 'nouveau' && !op) {

@@ -134,6 +134,11 @@ export interface OperationData {
   subtype: OperationSubtype;
   hasReceipt: boolean;
   clientCreatedAt: number;
+  /**
+   * Facultatif (versement) : identifiant commun aux versements créés par une même « Contribution des
+   * participants ». Absent des versements individuels plus anciens ; n'a aucun effet sur le calcul.
+   */
+  collecteId?: Id;
 }
 export type OperationDoc = OperationData & Audit;
 

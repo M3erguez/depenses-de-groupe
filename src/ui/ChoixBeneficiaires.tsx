@@ -12,16 +12,18 @@ interface Props {
   apercu: Record<string, Cents> | null;
   /** Texte d'aide sous les raccourcis (facultatif). */
   aide?: string;
+  /** Titre du groupe de cases (« Pour qui » par défaut). */
+  titre?: string;
 }
 
 /** Fieldset « Pour qui » : raccourcis, cases à cocher et parts, avec aperçu du montant de chacun. */
-export function ChoixBeneficiaires({ etat, maj, membres, familles, presets, apercu, aide }: Props) {
+export function ChoixBeneficiaires({ etat, maj, membres, familles, presets, apercu, aide, titre = 'Pour qui' }: Props) {
   const nomDe = (id: string) => membres.find((m) => m.id === id)?.name ?? 'membre inconnu';
   const retraites = new Set(membres.filter((m) => m.removed).map((m) => m.id));
   const alertePresence = avertissementPresence(membres, etat.date);
   return (
     <fieldset class="choix-membres">
-      <legend>Pour qui</legend>
+      <legend>{titre}</legend>
       <div class="puces">
         <button type="button" class="puce" onClick={() => maj((s) => selectionnerPresents(s, membres))}>
           Tous les présents

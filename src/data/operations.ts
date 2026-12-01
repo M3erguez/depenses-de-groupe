@@ -4,6 +4,7 @@
  */
 import { collection, doc, type DocumentData, type Firestore } from 'firebase/firestore';
 import type { Category, GroupDoc } from '../calc/types';
+import { donneesVersementContribution, VERSEMENTS_PAR_LOT, type LigneContribution } from './cagnotte';
 import { CATEGORIES_PAR_DEFAUT, doitEcrireCategories, type DonneesDepense, type Operation } from './depenses';
 import type { PhotoCompressee } from './photo';
 import { creerTicketDansLot, supprimerTicketDansLot } from './tickets';
@@ -108,4 +109,29 @@ export function supprimerDepense(db: Firestore, g: string, auteur: Auteur, avant
 /** Désigne (ou retire) la personne qui tient la cagnotte : `groups.potHolderId` (un membre peut le faire). */
 export function changerPorteur(db: Firestore, g: string, auteur: Auteur, groupe: GroupeLu, porteurId: string | null): Promise<void> {
   return ecrire(db, g, auteur, [modificationAudit('groups', { ...groupe, id: g }, { potHolderId: porteurId }, auteur)]);
+}
+
+/**
+ * Enregistre une contribution des participants : UN versement (`operations`, type `versement`) par
+ * participant, tous marqués du même `collecteId`, chacun avec son entrée d'historique (`write.ts`).
+ * Écrits par lots de {@link VERSEMENTS_PAR_LOT} au plus.
+ */
+export function creerContribution(
+  db: Firestore,
+  g: string,
+  auteur: Auteur,
+  collecteId: string,
+  lignes: readonly LigneContribution[],
+  date: string,
+  label: string,
+): Promise<void> {
+  const mods: Modification[] = lignes.map((l) => ({
+    coll: 'operations',
+    id: nouvelIdOperation(db, g),
+    action: 'create',
+    data: { ...donneesVersementContribution(l, date, label, collecteId), hasReceipt: false, clientCreatedAt: Date.now(), ...champsCreation(auteur) },
+  }));
+  const lots: Promise<void>[] = [];
+  for (let i = 0; i < mods.length; i += VERSEMENTS_PAR_LOT) lots.push(ecrire(db, g, auteur, mods.slice(i, i + VERSEMENTS_PAR_LOT)));
+  return Promise.all(lots).then(() => undefined);
 }

@@ -3,6 +3,14 @@ import { computeBalances, POT, type MemberInput, type OperationInput } from '../
 import {
   ajusterALaCagnotte,
   ajusterSortie,
+  apercuContribution,
+  contributionParts,
+  donneesVersementContribution,
+  etatNouvelleContribution,
+  LIBELLE_CONTRIBUTION,
+  regrouperContributions,
+  texteParticipants,
+  verifierContribution,
   controleCaisseDepense,
   controleCaisseSortie,
   deNom,
@@ -26,6 +34,7 @@ import {
 } from './cagnotte';
 import {
   basculerBenef,
+  changerPart,
   changerMontantPayeur,
   changerPayeur,
   CAGNOTTE_PAYEUR_ACTIVE,
@@ -372,5 +381,145 @@ describe('textes de l’historique pour les nouveaux types', () => {
     expect(descriptionOperation({ type: 'sortie', subtype: 'reste_cagnotte', to: 'A' }, nom)).toBe('le reste de la cagnotte remis à Alice');
     expect(nomOperation({ type: 'transfert', subtype: 'pret', from: 'A', to: 'B', label: '', categoryId: null }, [], nom)).toBe('Le prêt d’Alice à Bruno');
     expect(nomOperation({ type: 'depense', subtype: null, from: null, to: null, label: 'Pain', categoryId: null }, [], nom)).toBe('Pain');
+  });
+});
+
+describe('contribution des participants', () => {
+  const enfant = m('E', 'Emma', 3, { weightCenti: 50 });
+  const adulteEtDemi = m('D', 'David', 4, { weightCenti: 150 });
+  const groupe = [alice, bruno, enfant, adulteEtDemi];
+  const saisie = (montant: string) => ({ ...etatNouvelleContribution(groupe, JOUR), montant });
+
+  it('arrondi au centime le plus proche, demi vers le haut : round(montant × part / 100)', () => {
+    expect(contributionParts(5000, 100)).toBe(5000);
+    expect(contributionParts(5000, 50)).toBe(2500);
+    expect(contributionParts(5000, 150)).toBe(7500);
+    expect(contributionParts(1001, 50)).toBe(501); // 5,005 → 5,01
+    expect(contributionParts(1001, 100)).toBe(1001);
+    expect(contributionParts(1001, 150)).toBe(1502); // 15,015 → 15,02
+    expect(contributionParts(333, 50)).toBe(167); // 1,665 → 1,67
+    expect(contributionParts(1, 40)).toBe(0); // 0,4 → 0
+    expect(contributionParts(1, 50)).toBe(1); // 0,5 → 1
+    expect(contributionParts(5000, 0)).toBe(0);
+  });
+
+  it('50 € par part : adulte 50,00 € ; enfant 25,00 € ; 1,5 part 75,00 € ; total des quatre', () => {
+    const a = apercuContribution(saisie('50'))!;
+    expect(a.parMembre).toEqual({ A: 5000, B: 5000, E: 2500, D: 7500 });
+    expect(a.totalCents).toBe(20000);
+    expect(a.lignes.map((l) => l.memberId)).toEqual(['A', 'B', 'E', 'D']);
+  });
+
+  it('un participant décoché ne verse rien et n’entre pas dans le total', () => {
+    const etat = basculerBenef(saisie('50'), 'B', false);
+    const a = apercuContribution(etat)!;
+    expect(a.parMembre).toEqual({ A: 5000, E: 2500, D: 7500 });
+    expect(a.totalCents).toBe(15000);
+    expect(a.lignes.some((l) => l.memberId === 'B')).toBe(false);
+  });
+
+  it('la part se modifie par personne', () => {
+    const a = apercuContribution(changerPart(saisie('50'), 'A', '2'))!;
+    expect(a.parMembre.A).toBe(10000);
+    expect(apercuContribution(changerPart(saisie('50'), 'A', 'x'))).toBeNull();
+    expect(apercuContribution(saisie('abc'))).toBeNull();
+  });
+
+  it('les présents à la date sont cochés par défaut (un arrivé plus tard est décoché)', () => {
+    const tard = m('T', 'Tom', 5, { periods: [{ from: '2026-08-01', to: null }] });
+    const etat = etatNouvelleContribution([alice, tard], JOUR);
+    expect(etat.benefs.map((l) => [l.memberId, l.coche])).toEqual([['A', true], ['T', false]]);
+    expect(etat.payeurs).toEqual([]);
+  });
+
+  it('un participant dont la contribution est nulle ne génère pas de versement', () => {
+    const zero = m('Z', 'Zoé', 6, { weightCenti: 0 });
+    const a = apercuContribution({ ...etatNouvelleContribution([alice, zero], JOUR), montant: '10' })!;
+    expect(a.parMembre).toEqual({ A: 1000, Z: 0 });
+    expect(a.lignes).toEqual([{ memberId: 'A', amountCents: 1000 }]);
+  });
+
+  it('vérification : libellé par défaut « Contribution », erreurs en français', () => {
+    const ok = verifierContribution(saisie('50'), groupe);
+    expect(ok).toMatchObject({ ok: true, totalCents: 20000, label: LIBELLE_CONTRIBUTION, date: JOUR });
+    expect(verifierContribution({ ...saisie('50'), libelle: ' Cagnotte du mardi ' }, groupe)).toMatchObject({ ok: true, label: 'Cagnotte du mardi' });
+    const err = (e: ReturnType<typeof saisie>) => {
+      const r = verifierContribution(e, groupe);
+      return r.ok ? [] : r.erreurs.map(norm);
+    };
+    expect(err(saisie(''))[0]).toMatch(/montant valide/);
+    expect(err(saisie('0'))[0]).toMatch(/supérieur à 0/);
+    expect(err({ ...saisie('50'), date: 'hier' })[0]).toMatch(/date valide/);
+    expect(err(selectionnerMembres(saisie('50'), []))).toEqual(['Cochez au moins un participant.']);
+    expect(err(changerPart(saisie('50'), 'A', 'x'))[0]).toMatch(/part est invalide/);
+    expect(err({ ...saisie('50'), benefs: [...saisie('50').benefs, { memberId: 'inconnu', coche: true, part: '1' }] })).toEqual(['Un participant n’existe plus.']);
+    expect(err({ ...saisie('0,01'), benefs: saisie('0,01').benefs.map((l) => ({ ...l, part: '0,4' })) })[0]).toMatch(/Aucun participant ne verse/);
+  });
+
+  it('données d’un versement : type existant `versement`, collecteId facultatif, aucun nouveau type', () => {
+    const d = donneesVersementContribution({ memberId: 'A', amountCents: 5000 }, JOUR, 'Contribution', 'C1');
+    expect(d).toMatchObject({ type: 'versement', amountCents: 5000, from: 'A', to: null, subtype: null, collecteId: 'C1', payers: [], beneficiaries: [] });
+  });
+
+  it('le moteur compte chaque versement : caisse = total, chacun créditeur de sa contribution', () => {
+    const r = verifierContribution(saisie('50'), groupe);
+    if (!r.ok) throw new Error('refusé');
+    const ops = r.lignes.map((l, i) => ({ id: `op${i}`, ...donneesVersementContribution(l, JOUR, r.label, 'C1') }) as unknown as OperationInput);
+    const bilan = computeBalances({ members: groupe, operations: ops });
+    expect(bilan.caisseCents).toBe(20000);
+    expect(bilan.invalid).toEqual([]);
+    expect(bilan.members['E']).toBe(2500);
+    expect(bilan.members['D']).toBe(7500);
+  });
+
+  it('même solde qu’avec des versements individuels de mêmes montants (anciens documents sans collecteId)', () => {
+    const avec = [5000, 2500].map((c, i) => ({ id: `n${i}`, ...donneesVersementContribution({ memberId: i ? 'E' : 'A', amountCents: c }, JOUR, '', 'C1') }) as unknown as OperationInput);
+    const vers = (id: string, membre: string, montant: string) => operation(id, verifierMouvement({ ...etatNouveauMouvement('versement', groupe, membre, JOUR), montant }, groupe));
+    const sans = [vers('v1', 'A', '50'), vers('v2', 'E', '25')];
+    const a = computeBalances({ members: groupe, operations: avec });
+    const b = computeBalances({ members: groupe, operations: sans });
+    expect(a.caisseCents).toBe(b.caisseCents);
+    expect(a.members).toEqual(b.members);
+  });
+
+  it('affichage : une contribution = une ligne regroupée ; les anciens versements restent seuls', () => {
+    const nomDe = (id: string) => groupe.find((x) => x.id === id)?.name ?? '?';
+    const doc = (id: string, from: string, montant: number, extra = {}) =>
+      ({ id, type: 'versement', amountCents: montant, date: JOUR, label: 'Contribution', from, to: null, subtype: null, payers: [], beneficiaries: [], categoryId: null, clientCreatedAt: 1, ...extra }) as never;
+    const mouvements = mouvementsCagnotte(
+      [doc('1', 'A', 5000, { collecteId: 'C1' }), doc('2', 'E', 2500, { collecteId: 'C1' }), doc('3', 'B', 1000, { label: '' }), doc('4', 'D', 7500, { collecteId: 'C1', deleted: true })],
+      nomDe,
+      [],
+    );
+    const lignes = regrouperContributions(mouvements);
+    expect(lignes).toHaveLength(2);
+    const g = lignes[0]!;
+    expect('groupe' in g && g.versements.map((v) => v.de)).toEqual(['Alice', 'Emma']);
+    expect('groupe' in g && g.totalCents).toBe(7500);
+    expect('groupe' in g && g.libelle).toBe('Contribution');
+    expect('groupe' in lignes[1]!).toBe(false);
+    expect((lignes[1] as { titre: string }).titre).toBe('Versement de Bruno');
+    expect(texteParticipants(1)).toBe('1 participant');
+    expect(texteParticipants(12)).toBe('12 participants');
+  });
+
+  it('un versement « à corriger » d’une contribution n’entre pas dans le total regroupé', () => {
+    const mouvements = mouvementsCagnotte(
+      [
+        { id: '1', type: 'versement', amountCents: 5000, date: JOUR, label: 'Contribution', from: 'A', collecteId: 'C1', clientCreatedAt: 1 } as never,
+        { id: '2', type: 'versement', amountCents: 2500, date: JOUR, label: 'Contribution', from: 'Z', collecteId: 'C1', clientCreatedAt: 1 } as never,
+      ],
+      (id) => id,
+      [],
+      new Map([['2', 'Émetteur inconnu']]),
+    );
+    const g = regrouperContributions(mouvements)[0]!;
+    expect('groupe' in g && g.totalCents).toBe(5000);
+  });
+
+  it('historique : « la contribution de Bruno à la cagnotte » ; l’ancien versement garde sa phrase', () => {
+    const nom = (id: string) => ({ A: 'Alice', B: 'Bruno' })[id] ?? '?';
+    expect(descriptionOperation({ type: 'versement', from: 'B', collecteId: 'C1' }, nom)).toBe('la contribution de Bruno à la cagnotte');
+    expect(descriptionOperation({ type: 'versement', from: 'B' }, nom)).toBe('le versement de Bruno dans la cagnotte');
   });
 });

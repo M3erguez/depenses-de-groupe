@@ -34,6 +34,7 @@ import {
   type SettlementEntity,
 } from '../calc';
 import {
+  beneficiairesSaisis,
   etatDepuisOperation,
   etatNouvelleDepense,
   libelleDepense,
@@ -97,7 +98,7 @@ export function texteTransfert(
  * « le prêt d’Alice à Bruno », « le versement de Paul dans la cagnotte », « la sortie de la cagnotte vers Alice ».
  */
 export function descriptionOperation(
-  op: { type?: unknown; subtype?: unknown; from?: unknown; to?: unknown },
+  op: { type?: unknown; subtype?: unknown; from?: unknown; to?: unknown; collecteId?: unknown },
   nomMembre: (id: Id) => string,
 ): string {
   const nom = (v: unknown) => (typeof v === 'string' && v ? nomMembre(v) : 'personne');
@@ -107,7 +108,9 @@ export function descriptionOperation(
       return `${quoi} ${deNom(nom(op.from))} à ${nom(op.to)}`;
     }
     case 'versement':
-      return `le versement ${deNom(nom(op.from))} dans la cagnotte`;
+      return typeof op.collecteId === 'string' && op.collecteId
+        ? `la contribution ${deNom(nom(op.from))} à la cagnotte`
+        : `le versement ${deNom(nom(op.from))} dans la cagnotte`;
     case 'apport':
       return 'un apport sans provenance dans la cagnotte';
     case 'sortie':
@@ -200,6 +203,103 @@ export function verifierMouvement(etat: EtatMouvement, membres: readonly MemberI
       subtype: null,
     },
   };
+}
+
+// ---------------------------------------------------------------- contribution des participants
+
+/** Libellé par défaut d'une contribution (et titre de la ligne regroupée). */
+export const LIBELLE_CONTRIBUTION = 'Contribution';
+
+/** Nombre maximal de versements écrits dans un même lot (2 écritures chacun : document + historique). */
+export const VERSEMENTS_PAR_LOT = 100;
+
+/**
+ * Contribution d'un participant : montant par part × sa part, en centimes entiers, arrondi au centime
+ * le plus proche (demi vers le haut) : `round(parPartCents × weightCenti / 100)`.
+ * Exemples pour 50,00 € par part : 1 part → 50,00 € ; 0,5 → 25,00 € ; 1,5 → 75,00 € ;
+ * pour 10,01 € par part : 0,5 → 5,01 € (5,005 arrondi vers le haut).
+ */
+export function contributionParts(parPartCents: Cents, weightCenti: number): Cents {
+  return Math.floor((parPartCents * weightCenti + 50) / 100);
+}
+
+export interface LigneContribution {
+  memberId: Id;
+  amountCents: Cents;
+}
+
+export interface ApercuContribution {
+  /** Montant de chaque participant coché (peut être 0 pour une part nulle). */
+  parMembre: Record<Id, Cents>;
+  /** Versements à créer : participants cochés dont la contribution est supérieure à 0. */
+  lignes: LigneContribution[];
+  /** Total qui entre dans la cagnotte. */
+  totalCents: Cents;
+}
+
+/** Nouvelle contribution : date du jour, participants présents cochés avec leur part (modifiable). */
+export function etatNouvelleContribution(membres: readonly MemberInput[], date: DateStr): EtatDepense {
+  return { ...etatNouvelleDepense(membres, null, date), payeurs: [] };
+}
+
+/** Aperçu en direct ; `null` tant que le montant par part ou une part saisie est inexploitable. */
+export function apercuContribution(etat: EtatDepense): ApercuContribution | null {
+  const parPart = parseAmount(etat.montant);
+  if (parPart === null) return null;
+  const { list, invalide } = beneficiairesSaisis(etat);
+  if (invalide !== null) return null;
+  const parMembre: Record<Id, Cents> = {};
+  const lignes: LigneContribution[] = [];
+  let totalCents = 0;
+  for (const b of list) {
+    const amountCents = contributionParts(parPart, b.weightCenti);
+    parMembre[b.memberId] = amountCents;
+    if (amountCents > 0) lignes.push({ memberId: b.memberId, amountCents });
+    totalCents += amountCents;
+  }
+  return { parMembre, lignes, totalCents };
+}
+
+export type ResultatContribution =
+  | { ok: true; lignes: LigneContribution[]; totalCents: Cents; date: DateStr; label: string }
+  | { ok: false; erreurs: string[] };
+
+/** Valide la saisie d'une contribution, ou liste les erreurs. */
+export function verifierContribution(etat: EtatDepense, membres: readonly MemberInput[]): ResultatContribution {
+  const { erreurs } = erreursCommunes(etat.montant, etat.date, etat.libelle);
+  const { list, invalide } = beneficiairesSaisis(etat);
+  if (invalide !== null) erreurs.push('Une part est invalide (exemples : 1 ; 0,5 ; 1,5).');
+  else if (list.length === 0) erreurs.push('Cochez au moins un participant.');
+  else if (list.some((b) => !membres.some((m) => m.id === b.memberId))) erreurs.push('Un participant n’existe plus.');
+  const apercu = apercuContribution(etat);
+  if (erreurs.length === 0 && (!apercu || apercu.lignes.length === 0)) erreurs.push('Aucun participant ne verse de montant : vérifiez le montant par part et les parts.');
+  if (erreurs.length > 0 || !apercu) return { ok: false, erreurs };
+  return { ok: true, lignes: apercu.lignes, totalCents: apercu.totalCents, date: etat.date, label: etat.libelle.trim() || LIBELLE_CONTRIBUTION };
+}
+
+/** Données du versement d'un participant dans une contribution (document `operations`, type `versement`). */
+export function donneesVersementContribution(
+  ligne: LigneContribution,
+  date: DateStr,
+  label: string,
+  collecteId: Id,
+): DonneesDepense & { collecteId: Id } {
+  return {
+    type: 'versement',
+    amountCents: ligne.amountCents,
+    date,
+    label,
+    ...aucune,
+    from: ligne.memberId,
+    to: null,
+    subtype: null,
+    collecteId,
+  };
+}
+
+/** Phrase d'accompagnement d'une contribution, pour l'écran (« 12 participants »). */
+export function texteParticipants(n: number): string {
+  return `${n} participant${n > 1 ? 's' : ''}`;
 }
 
 // ---------------------------------------------------------------- apport sans provenance
@@ -358,6 +458,51 @@ export interface Mouvement {
   deltaCents: Cents;
   /** Raison pour laquelle l'opération n'est pas comptée (« à corriger »), sinon `null`. */
   probleme: string | null;
+  /** Versement : identifiant de la contribution des participants dont il fait partie (absent pour les anciens versements). */
+  collecteId?: Id;
+  /** Versement : nom de la personne qui verse. */
+  de?: string;
+}
+
+/** Contribution des participants : ses versements regroupés sur une seule ligne dépliable. */
+export interface ContributionGroupee {
+  groupe: true;
+  collecteId: Id;
+  date: DateStr;
+  /** Libellé saisi (« Contribution » par défaut). */
+  libelle: string;
+  /** Total qui est entré dans la cagnotte (versements comptés, à corriger exclus). */
+  totalCents: Cents;
+  versements: Mouvement[];
+}
+
+/** Ligne affichée : mouvement seul ou contribution regroupée. */
+export type LigneCagnotte = Mouvement | ContributionGroupee;
+
+/**
+ * Regroupe les versements qui portent le même `collecteId` (et la même date) en une ligne
+ * « Contribution – 12 participants – 575,00 € » ; les autres mouvements, dont les anciens
+ * versements sans `collecteId`, restent tels quels. L'ordre est conservé (place du premier versement).
+ */
+export function regrouperContributions(mouvements: readonly Mouvement[]): LigneCagnotte[] {
+  const sortie: LigneCagnotte[] = [];
+  const groupes = new Map<string, ContributionGroupee>();
+  for (const m of mouvements) {
+    if (m.type !== 'versement' || !m.collecteId) {
+      sortie.push(m);
+      continue;
+    }
+    const cle = `${m.collecteId}|${m.date}`;
+    let g = groupes.get(cle);
+    if (!g) {
+      g = { groupe: true, collecteId: m.collecteId, date: m.date, libelle: m.detail ?? LIBELLE_CONTRIBUTION, totalCents: 0, versements: [] };
+      groupes.set(cle, g);
+      sortie.push(g);
+    }
+    g.versements.push(m);
+    if (m.probleme === null) g.totalCents += m.deltaCents;
+  }
+  return sortie;
 }
 
 /**
@@ -377,7 +522,15 @@ export function mouvementsCagnotte(
     const label = (op.label ?? '').trim();
     switch (op.type) {
       case 'versement':
-        out.push({ ...base, type: 'versement', titre: `Versement ${deNom(op.from ? nomDe(op.from) : 'personne')}`, detail: label || null, deltaCents: op.amountCents });
+        out.push({
+          ...base,
+          type: 'versement',
+          titre: `Versement ${deNom(op.from ? nomDe(op.from) : 'personne')}`,
+          detail: label || null,
+          deltaCents: op.amountCents,
+          de: op.from ? nomDe(op.from) : 'personne',
+          ...(op.collecteId ? { collecteId: op.collecteId } : {}),
+        });
         break;
       case 'apport': {
         const n = (op.beneficiaries ?? []).length;

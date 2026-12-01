@@ -234,3 +234,10 @@ li.transfert .ligne-depense { border-left: 3px dashed var(--accent); background:
 .ligne-champ .bouton { flex: none; }
 .bouton.secondaire.danger { background: var(--carte); color: #b3261e; border-color: #b3261e; }
 @media (prefers-color-scheme: dark) { .bouton.secondaire.danger { color: #ffb4ab; border-color: #ffb4ab; } }
+
+/* Contribution des participants (cagnotte) */
+.contribution summary { cursor: pointer; list-style: none; }
+.contribution summary::-webkit-details-marker { display: none; }
+.detail-contribution { list-style: none; margin: 0; padding: 0 0 0 0.75rem; }
+.detail-contribution .ligne-depense { min-height: 44px; }
+.total-contribution { margin: 0; font-weight: 600; }

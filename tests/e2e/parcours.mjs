@@ -691,6 +691,15 @@ try {
   };
   const ligneMouvement = (page, texte) => page.getByTestId('mouvement').filter({ hasText: texte });
   const ligneTransfert = (page, texte) => page.getByTestId('transfert').filter({ hasText: texte });
+  /**
+   * Le bouton « Verser dans la cagnotte » n'existe plus, mais les versements individuels déjà enregistrés
+   * restent des documents `versement` ordinaires. Ce raccourci ouvre l'ancien formulaire par son adresse pour
+   * en créer un, exactement comme les anciennes versions de l'application le faisaient (donnée « héritée »).
+   */
+  const nouveauVersementHerite = async (page, grp) => {
+    await page.evaluate((h) => { location.hash = h; }, `#/groupe/${grp}/cagnotte/versement/nouveau`);
+    await page.getByLabel('Versé par').waitFor();
+  };
   let gB2 = '';
 
   await verifier('A crée « Cas B2 » avec Bruno et Chloé (1 part chacun)', async () => {
@@ -745,20 +754,22 @@ try {
   await verifier('onglet Cagnotte : caisse à 0,00 €, trois actions, aucun mouvement', async () => {
     await onglet(A.page, 'Cagnotte');
     assert.equal(await caisse(A.page), '0,00 €');
-    for (const a of ['Verser dans la cagnotte', 'Ajouter de l’argent sans provenance', 'Sortir de l’argent']) {
+    for (const a of ['Contribution des participants', 'Ajouter de l’argent sans provenance', 'Sortir de l’argent']) {
       await A.page.getByRole('link', { name: a, exact: true }).waitFor();
     }
+    assert.equal(await A.page.getByRole('link', { name: 'Verser dans la cagnotte' }).count(), 0, 'plus de bouton de versement individuel');
+    assert.equal(await A.page.getByRole('button', { name: 'Verser dans la cagnotte' }).count(), 0);
     await A.page.getByText('Aucun mouvement dans la cagnotte.').waitFor();
     assert.equal(await A.page.getByTestId('alerte-cagnotte').count(), 0);
   });
 
   await verifier('B2 : Alice verse 50 € (défaut : moi), Bruno verse 50 €, apport de 9 € pour tous : caisse 109,00 €', async () => {
-    await A.page.getByRole('link', { name: 'Verser dans la cagnotte', exact: true }).click();
+    await nouveauVersementHerite(A.page, gB2);
     assert.equal(await A.page.getByLabel('Versé par').evaluate((s) => s.selectedOptions[0].textContent), 'Alice');
     await A.page.getByLabel('Montant (€)').fill('50');
     await A.page.getByRole('button', { name: 'Enregistrer' }).click();
     await ligneMouvement(A.page, 'Versement d’Alice').waitFor();
-    await A.page.getByRole('link', { name: 'Verser dans la cagnotte', exact: true }).click();
+    await nouveauVersementHerite(A.page, gB2);
     await A.page.getByLabel('Versé par').selectOption({ label: 'Bruno' });
     await A.page.getByLabel('Montant (€)').fill('50');
     await A.page.getByRole('button', { name: 'Enregistrer' }).click();
@@ -923,7 +934,7 @@ try {
 
   await verifier('sortie : refusée au-delà de la caisse (« sortir seulement » = le disponible), puis acceptée', async () => {
     await onglet(A.page, 'Cagnotte');
-    await A.page.getByRole('link', { name: 'Verser dans la cagnotte', exact: true }).click();
+    await nouveauVersementHerite(A.page, gB2);
     await A.page.getByLabel('Versé par').selectOption({ label: 'Chloé' });
     await A.page.getByLabel('Montant (€)').fill('10');
     await A.page.getByRole('button', { name: 'Enregistrer' }).click();
@@ -969,6 +980,81 @@ try {
     await A.page.getByTestId('alerte-onglet').waitFor();
   });
 
+
+  // ---------------------------------------------------------------- contribution des participants
+  await verifier('contribution : 50 € par part, Emma (0,5 part) 25,00 €, Chloé décochée : caisse 125,00 € ; anciens versements conservés', async () => {
+    await A.page.goto(BASE);
+    await A.page.getByRole('link', { name: 'Créer un groupe' }).click();
+    await A.page.getByLabel('Nom du séjour').fill('Contribution');
+    await A.page.getByLabel('Votre nom').fill('Alice');
+    await A.page.getByLabel('Choisissez votre code à 4 chiffres').fill('1234');
+    await A.page.getByLabel('Confirmez le code').fill('1234');
+    await A.page.getByRole('button', { name: 'Créer le groupe' }).click();
+    await A.page.getByRole('heading', { name: 'Contribution' }).waitFor();
+    const gK = new URL(A.page.url()).hash.split('/')[2];
+    await ouvrirMembres(A.page);
+    for (const [nom, part] of [['Bruno', '1'], ['Emma', '0,5'], ['Chloé', '1']]) {
+      await A.page.getByRole('button', { name: 'Ajouter un membre' }).click();
+      await A.page.getByLabel('Nom', { exact: true }).fill(nom);
+      await A.page.getByLabel('Part par défaut').fill(part);
+      await A.page.getByRole('button', { name: 'Ajouter', exact: true }).click();
+      await carte(A.page, nom).waitFor();
+    }
+    await onglet(A.page, 'Cagnotte');
+    assert.equal(await caisse(A.page), '0,00 €');
+    // Ancien versement individuel (donnée héritée) : doit rester affiché, compté, modifiable.
+    await nouveauVersementHerite(A.page, gK);
+    await A.page.getByLabel('Versé par').selectOption({ label: 'Chloé' });
+    await A.page.getByLabel('Montant (€)').fill('10');
+    await A.page.getByRole('button', { name: 'Enregistrer' }).click();
+    await ligneMouvement(A.page, 'Versement de Chloé').waitFor();
+    assert.equal(await caisse(A.page), '10,00 €');
+    // Contribution.
+    await A.page.getByRole('link', { name: 'Contribution des participants', exact: true }).click();
+    await A.page.getByLabel('Montant par part (€)').fill('50');
+    for (const nom of ['Alice', 'Bruno', 'Emma', 'Chloé']) assert.equal(await A.page.getByRole('checkbox', { name: nom }).isChecked(), true);
+    assert.equal(normaliser(await A.page.getByTestId('apercu-Alice').textContent()), '50,00 €');
+    assert.equal(normaliser(await A.page.getByTestId('apercu-Emma').textContent()), '25,00 €');
+    assert.equal(normaliser(await A.page.getByTestId('total-contribution').textContent()), 'Total qui entre dans la cagnotte : 175,00 €');
+    await A.page.getByRole('checkbox', { name: 'Chloé' }).uncheck();
+    assert.equal(normaliser(await A.page.getByTestId('total-contribution').textContent()), 'Total qui entre dans la cagnotte : 125,00 €');
+    await A.page.screenshot({ path: `${CAPTURES}/36-contribution.png`, fullPage: true });
+    await A.page.getByRole('button', { name: 'Enregistrer' }).click();
+    const ligne = A.page.getByTestId('contribution');
+    await ligne.waitFor();
+    assert.match(normaliser(await ligne.locator('summary').innerText()), /^Contribution – 3 participants – 125,00 €/);
+    assert.equal(await caisse(A.page), '135,00 €');
+    // Détail dépliable : une ligne par personne, chacune modifiable.
+    await ligne.locator('summary').click();
+    const details = ligne.getByTestId('mouvement');
+    assert.equal(await details.count(), 3);
+    assert.match(normaliser(await details.filter({ hasText: 'Emma' }).innerText()), /Emma \+25,00 €/);
+    assert.match(normaliser(await details.filter({ hasText: 'Alice' }).innerText()), /Alice \+50,00 €/);
+    assert.equal(await details.filter({ hasText: 'Chloé' }).count(), 0);
+    await A.page.screenshot({ path: `${CAPTURES}/37-contribution-detail.png`, fullPage: true });
+    // L'ancien versement de Chloé reste une ligne à part, avec son libellé d'origine.
+    assert.match(normaliser(await ligneMouvement(A.page, 'Versement de Chloé').innerText()), /Versement de Chloé \+10,00 €/);
+    // Serveur : un document `versement` par participant coché, même collecteId ; l'ancien n'en a pas.
+    const ops = (await opsServeur(gK)).filter((d) => d.fields.type.stringValue === 'versement');
+    const avecCollecte = ops.filter((d) => d.fields.collecteId);
+    assert.equal(ops.length, 4);
+    assert.equal(avecCollecte.length, 3);
+    assert.equal(new Set(avecCollecte.map((d) => d.fields.collecteId.stringValue)).size, 1);
+    assert.deepEqual(avecCollecte.map((d) => Number(d.fields.amountCents.integerValue)).sort((a, b) => a - b), [2500, 5000, 5000]);
+    assert.ok(avecCollecte.every((d) => d.fields.label.stringValue === 'Contribution'));
+    // Un versement de la contribution se modifie individuellement : le regroupement et la caisse suivent.
+    await details.filter({ hasText: 'Emma' }).locator('a').click();
+    await A.page.getByLabel('Montant (€)').fill('30');
+    await A.page.getByRole('button', { name: 'Enregistrer' }).click();
+    await ligne.waitFor();
+    assert.match(normaliser(await ligne.locator('summary').innerText()), /^Contribution – 3 participants – 130,00 €/);
+    assert.equal(await caisse(A.page), '140,00 €');
+    // Historique : une phrase par versement.
+    await ouvrirHistorique(A.page);
+    await A.page.getByTestId('ligne-historique').filter({ hasText: /^Alice a ajouté la contribution de Bruno à la cagnotte \(50,00.€\)/ }).waitFor();
+    await A.page.getByTestId('ligne-historique').filter({ hasText: /^Alice a ajouté le versement de Chloé dans la cagnotte \(10,00.€\)/ }).waitFor();
+  });
+
   // ---------------------------------------------------------------- étape 7 : clôture, lecture seule, réouverture
   let gC = '';
   const virementFige = (page, texte) => page.getByTestId('virement-fige').filter({ hasText: texte });
@@ -1011,7 +1097,7 @@ try {
     await A.page.getByRole('button', { name: 'Enregistrer' }).click();
     await ligneDepense(A.page, 'Courses').waitFor();
     await onglet(A.page, 'Cagnotte');
-    await A.page.getByRole('link', { name: 'Verser dans la cagnotte', exact: true }).click();
+    await nouveauVersementHerite(A.page, gC);
     await A.page.getByLabel('Versé par').selectOption({ label: 'Bruno' });
     await A.page.getByLabel('Montant (€)').fill('60');
     await A.page.getByRole('button', { name: 'Enregistrer' }).click();
@@ -1136,6 +1222,7 @@ try {
       assert.equal(await T.page.getByRole('link', { name: '+ Transfert' }).count(), 0);
       assert.equal(await ligneDepense(T.page, 'Courses').locator('a').count(), 0, 'la ligne n’est plus un lien');
       await onglet(T.page, 'Cagnotte');
+      assert.equal(await T.page.getByRole('link', { name: 'Contribution des participants', exact: true }).count(), 0);
       assert.equal(await T.page.getByRole('link', { name: 'Verser dans la cagnotte', exact: true }).count(), 0);
       assert.equal(await T.page.getByRole('link', { name: 'Sortir de l’argent', exact: true }).count(), 0);
       assert.equal(await T.page.getByLabel('Cagnotte tenue par').isDisabled(), true);

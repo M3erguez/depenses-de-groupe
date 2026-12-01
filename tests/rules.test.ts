@@ -61,7 +61,7 @@ import {
 } from '../src/data/membres';
 import { aujourdhui } from '../src/data/dates';
 import { CATEGORIES_PAR_DEFAUT, type DonneesDepense, type Operation } from '../src/data/depenses';
-import { changerPorteur, creerDepense, modifierDepense, nouvelIdOperation, supprimerDepense } from '../src/data/operations';
+import { changerPorteur, creerContribution, creerDepense, modifierDepense, nouvelIdOperation, supprimerDepense } from '../src/data/operations';
 import { creerTicketDansLot, refTicket, supprimerTicketDansLot, lireTicket } from '../src/data/tickets';
 import type { PhotoCompressee } from '../src/data/photo';
 import { donneesReglement } from '../src/data/cagnotte';
@@ -949,6 +949,37 @@ describe('étape 6 : cagnotte et transferts', () => {
     expect(ops.find((o) => o.subtype === 'reglement')).toMatchObject({ from: mBruno, to: mAlice, amountCents: 1700, rev: 1, createdBy: mBruno });
     const hist = (await getDocs(collection(alice, 'groups', g, 'history'))).docs.map((d) => d.data()).filter((h) => h.coll === 'operations');
     expect(hist).toHaveLength(6);
+  });
+
+  it('contribution des participants : un lot de 20 versements (avec collecteId) + historique est accepté, puis modifiable et supprimable', async () => {
+    const { alice, bruno, g, mAlice, mBruno } = await groupeAvecBruno();
+    const parBruno = { memberId: mBruno, uid: 'bruno' };
+    const lignes = Array.from({ length: 20 }, (_, i) => ({ memberId: i % 2 ? mBruno : mAlice, amountCents: 2500 + i }));
+    await assertSucceeds(creerContribution(bruno, g, parBruno, 'collecte-1', lignes, aujourdhui(), 'Contribution'));
+    const ops = await lireOps(alice, g);
+    expect(ops).toHaveLength(20);
+    expect(ops.every((o) => o.type === 'versement' && o.collecteId === 'collecte-1' && o.rev === 1 && o.createdBy === mBruno)).toBe(true);
+    const hist = (await getDocs(collection(alice, 'groups', g, 'history'))).docs.map((d) => d.data()).filter((h) => h.coll === 'operations');
+    expect(hist).toHaveLength(20);
+    // Chaque versement reste modifiable et supprimable individuellement ; collecteId est conservé.
+    const un = ops[0]!;
+    await assertSucceeds(modifierDepense(bruno, g, parBruno, un, base({ type: 'versement', from: un.from, amountCents: 3000, label: 'Contribution' })));
+    const apres = (await lireOps(alice, g)).find((o) => o.id === un.id)!;
+    expect(apres).toMatchObject({ amountCents: 3000, rev: 2, collecteId: 'collecte-1' });
+    await assertSucceeds(supprimerDepense(bruno, g, parBruno, apres));
+  });
+
+  it('contribution : un lot de 100 versements (le maximum par lot) passe les règles ; refusé pour un non-membre ou un groupe clos', async () => {
+    const { bruno, g, mAlice, mBruno } = await groupeAvecBruno();
+    const parBruno = { memberId: mBruno, uid: 'bruno' };
+    const lignes = Array.from({ length: 100 }, (_, i) => ({ memberId: i % 2 ? mBruno : mAlice, amountCents: 100 + i }));
+    await assertSucceeds(creerContribution(bruno, g, parBruno, 'collecte-2', lignes, aujourdhui(), 'Contribution'));
+    expect(await lireOps(bruno, g)).toHaveLength(100);
+    const etranger = tel('etranger');
+    await assertFails(creerContribution(etranger, g, parBruno, 'collecte-3', lignes.slice(0, 3), aujourdhui(), 'Contribution'));
+    await admin((db) => updateDoc(doc(db, 'groups', g), { status: 'clos' }));
+    await assertFails(creerContribution(bruno, g, parBruno, 'collecte-4', lignes.slice(0, 3), aujourdhui(), 'Contribution'));
+    expect(await lireOps(bruno, g)).toHaveLength(100);
   });
 
   it('un transfert se modifie, se supprime et se restaure comme une dépense', async () => {
